@@ -114,6 +114,21 @@ func TestWriteFailureIsReportedInHealth(t *testing.T) {
 	}
 }
 
+// A record made once its caller's context is done, as by a module that ran
+// out of time, is still written.
+func TestRecordAfterTheContextEnded(t *testing.T) {
+	l := openLog(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	l.Record(ctx, otogi.Record{At: time.Now(), Kind: "late", Component: "kernel"})
+	if h := l.Health(context.Background()); !h.OK {
+		t.Fatalf("health = %+v", h)
+	}
+	if p, err := l.Query(context.Background(), Query{Kind: "late"}); err != nil || len(p.Records) != 1 {
+		t.Fatalf("records %+v, %v", p, err)
+	}
+}
+
 func TestHandler(t *testing.T) {
 	l := openLog(t)
 	seed(t, l, 3, time.Unix(1000, 0))

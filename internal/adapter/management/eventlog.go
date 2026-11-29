@@ -67,13 +67,14 @@ func OpenEventLog(ctx context.Context, path string, log *slog.Logger) (*EventLog
 func (l *EventLog) Close() error { return l.db.Close() }
 
 // Record writes r. A failure is logged and kept for Health; it never reaches
-// the caller.
+// the caller. It is written even once ctx is done: a module that ran out of
+// time records that too.
 func (l *EventLog) Record(ctx context.Context, r otogi.Record) {
 	payload, err := json.Marshal(r.Payload)
 	if err != nil {
 		payload, _ = json.Marshal(map[string]string{"unencodable_payload": fmt.Sprintf("%+v", r.Payload), "error": err.Error()})
 	}
-	if err = l.write(ctx, r, payload); err != nil {
+	if err = l.write(context.WithoutCancel(ctx), r, payload); err != nil {
 		l.log.Error("event log: write failed", "kind", r.Kind, "event", r.Event, "error", err)
 		l.mu.Lock()
 		l.lastError, l.errorAt = err, time.Now()
