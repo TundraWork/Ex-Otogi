@@ -76,13 +76,7 @@ func (n *noter) tool() llm.Tool {
 	// A reply to several people's messages says which of them asked: the
 	// entry is about them, and names them.
 	askers := n.askers()
-	if len(askers) > 1 {
-		var who []string
-		for _, a := range askers {
-			if !slices.Contains(who, a.name) {
-				who = append(who, a.name)
-			}
-		}
+	if who := askerNames(askers); len(who) > 1 {
 		byName, _ := json.Marshal(who)
 		props += `,"asked_by":{"type":"string","enum":` + string(byName) + `,"description":"which of them asked you to note it"}`
 		required += `,"asked_by"`
@@ -124,22 +118,34 @@ func (n *noter) tool() llm.Tool {
 	})
 }
 
-// askedBy is who of askers asked, by name: the one asker there is, or those
-// named so, two when two go by one name.
+// askerNames are askers' names as the turn gives them, each once.
+func askerNames(askers []asker) []string {
+	var out []string
+	for _, a := range askers {
+		if !slices.Contains(out, a.name) {
+			out = append(out, a.name)
+		}
+	}
+	return out
+}
+
+// askedBy is who of askers asked, by name: all of them when they go by one
+// name, else those named so. A name with the marks the turn gives is taken
+// before one without: someone named like an operator does not ask as one.
 func askedBy(askers []asker, name string) ([]asker, error) {
-	switch {
-	case len(askers) == 0:
+	names := askerNames(askers)
+	switch len(names) {
+	case 0:
 		return nil, errors.New("nobody named asked: nothing noted")
-	case len(askers) == 1:
+	case 1:
 		return askers, nil
 	}
 	name = strings.TrimSpace(name)
-	by := slices.DeleteFunc(slices.Clone(askers), func(a asker) bool { return a.name != name && a.plain != name })
+	by := slices.DeleteFunc(slices.Clone(askers), func(a asker) bool { return a.name != name })
 	if len(by) == 0 {
-		var names []string
-		for _, a := range askers {
-			names = append(names, a.name)
-		}
+		by = slices.DeleteFunc(slices.Clone(askers), func(a asker) bool { return a.plain != name })
+	}
+	if len(by) == 0 {
 		return nil, fmt.Errorf("asked_by %q: want one of %s", name, strings.Join(names, ", "))
 	}
 	return by, nil

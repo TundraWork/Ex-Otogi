@@ -82,7 +82,8 @@ func TestRememberSkipsSendersWithoutID(t *testing.T) {
 	}
 }
 
-// Two senders who go by one name are both noted as asking when named.
+// Two senders who go by one name are both noted as asking when named, and
+// alone in a batch are not asked which.
 func TestRememberAskedBySharedName(t *testing.T) {
 	t.Parallel()
 	h := newHarness(t, noting())
@@ -93,6 +94,41 @@ func TestRememberAskedBySharedName(t *testing.T) {
 	}
 	if b := h.book(chat1); len(b) != 1 || len(b[0].People) != 2 || b[0].Text != "Alice, Alice asked otogi to note: the group meets on Fridays" {
 		t.Fatalf("book %+v", b)
+	}
+	tool = noterFor(h, h.message("Alice", "otogi remember this"), h.message("Alice", "me too", twin))
+	if props, _ := parameters(t, tool); props["asked_by"] != nil {
+		t.Fatalf("asked which of two who go by one name: %s", props["asked_by"])
+	}
+	if _, err := tool.Call(context.Background(), otogi.Event{}, json.RawMessage(`{"what":"the group meets on Saturdays","class":"group"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if b := h.book(chat1); len(b) != 2 || len(b[1].People) != 2 {
+		t.Fatalf("book %+v", b)
+	}
+}
+
+// Someone named like an operator, in a batch with the operator, asks as
+// themselves: the name as the turn gives it, marks and all, is taken first.
+func TestRememberAskedByAsMarked(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, noting())
+	h.m.operators = func() []string { return []string{"telegram:user:Alice"} }
+	namesake := func(e *otogi.Event) { e.Actor.ID = "user:Mallory" }
+	tool := noterFor(h, h.message("Alice", "otogi hi"), h.message("Alice", "otogi remember this", namesake))
+	props, _ := parameters(t, tool)
+	if !strings.Contains(string(props["asked_by"]), `"enum":["Alice `+operatorMark+`","Alice"]`) {
+		t.Fatalf("asked_by %s", props["asked_by"])
+	}
+	ctx := context.Background()
+	for _, c := range []struct{ by, who string }{{"Alice", "user:Mallory"}, {"Alice " + operatorMark, "user:Alice"}} {
+		args, _ := json.Marshal(map[string]string{"what": "the group meets on Fridays", "class": "group", "asked_by": c.by})
+		if _, err := tool.Call(ctx, otogi.Event{}, args); err != nil {
+			t.Fatal(err)
+		}
+		b := h.book(chat1)
+		if e := b[len(b)-1]; len(e.People) != 1 || e.People[c.who] == "" {
+			t.Fatalf("asked by %q: %+v, want about %s alone", c.by, e, c.who)
+		}
 	}
 }
 
