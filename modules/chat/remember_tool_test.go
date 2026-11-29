@@ -1,12 +1,100 @@
 package chat
 
 import (
+	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/TundraWork/Ex-Otogi/pkg/llm"
+	"github.com/TundraWork/Ex-Otogi/pkg/otogi"
 )
+
+// noterFor is otogi's remember in a reply to msgs.
+func noterFor(h *harness, msgs ...otogi.Event) llm.Tool {
+	return (&noter{m: h.m, p: h.m.profiles[0], to: chat1, msgs: msgs}).tool()
+}
+
+// parameters is a tool's parameters: their names, and those required.
+func parameters(t *testing.T, tool llm.Tool) (props map[string]json.RawMessage, required []string) {
+	t.Helper()
+	var s struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+		Required   []string                   `json:"required"`
+	}
+	if err := json.Unmarshal(tool.Function().Parameters, &s); err != nil {
+		t.Fatal(err)
+	}
+	return s.Properties, s.Required
+}
+
+// A reply to several people's messages names which of them asked, from
+// their names: the entry is about that one alone. Asked by a name not
+// among them, or by none, nothing is noted.
+func TestRememberAskedByInABatch(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, noting())
+	tool := noterFor(h, h.message("Alice", "otogi remember I have an exam next Wednesday"), h.message("Bob", "and the weather?"))
+	props, required := parameters(t, tool)
+	if !strings.Contains(string(props["asked_by"]), `"enum":["Alice","Bob"]`) || !slices.Contains(required, "asked_by") {
+		t.Fatalf("asked_by %s, required %v", props["asked_by"], required)
+	}
+	ctx := context.Background()
+	for _, by := range []string{`"Carol"`, `""`} {
+		if _, err := tool.Call(ctx, otogi.Event{}, json.RawMessage(`{"what":"Alice has an exam","class":"event","asked_by":`+by+`}`)); err == nil || !strings.Contains(err.Error(), "asked_by") {
+			t.Fatalf("asked by %s: %v", by, err)
+		}
+	}
+	if b := h.book(chat1); len(b) != 0 {
+		t.Fatalf("noted %+v", b)
+	}
+	out, err := tool.Call(ctx, otogi.Event{}, json.RawMessage(`{"what":"Alice has an exam next Wednesday","class":"event","asked_by":"Alice"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := h.book(chat1)
+	if len(b) != 1 || b[0].Text != "Alice asked otogi to note: Alice has an exam next Wednesday" || len(b[0].People) != 1 || b[0].People["user:Alice"] != "Alice" {
+		t.Fatalf("noted %v: book %+v", out, b)
+	}
+}
+
+// A sender the platform gives no ID asks nothing: alone, nothing is noted;
+// with someone named, they asked, and are not asked which.
+func TestRememberSkipsSendersWithoutID(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, noting())
+	anonymous := func(e *otogi.Event) { e.Actor.ID = "" }
+	ctx := context.Background()
+	args := json.RawMessage(`{"what":"the group meets on Fridays","class":"group"}`)
+	if _, err := noterFor(h, h.message("Admins", "otogi remember this", anonymous)).Call(ctx, otogi.Event{}, args); err == nil || !strings.Contains(err.Error(), "nobody named asked") {
+		t.Fatalf("anonymous alone: %v", err)
+	}
+	tool := noterFor(h, h.message("Admins", "otogi remember this", anonymous), h.message("Alice", "yes, remember it"))
+	if props, _ := parameters(t, tool); props["asked_by"] != nil {
+		t.Fatalf("asked which of one named sender: %s", props["asked_by"])
+	}
+	if _, err := tool.Call(ctx, otogi.Event{}, args); err != nil {
+		t.Fatal(err)
+	}
+	if b := h.book(chat1); len(b) != 1 || len(b[0].People) != 1 || b[0].People["user:Alice"] != "Alice" || !strings.HasPrefix(b[0].Text, "Alice asked otogi") {
+		t.Fatalf("book %+v", b)
+	}
+}
+
+// Two senders who go by one name are both noted as asking when named.
+func TestRememberAskedBySharedName(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, noting())
+	twin := func(e *otogi.Event) { e.Actor.ID = "user:Alice2" }
+	tool := noterFor(h, h.message("Alice", "otogi remember this"), h.message("Alice", "me too", twin), h.message("Bob", "hm"))
+	if _, err := tool.Call(context.Background(), otogi.Event{}, json.RawMessage(`{"what":"the group meets on Fridays","class":"group","asked_by":"Alice"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if b := h.book(chat1); len(b) != 1 || len(b[0].People) != 2 || b[0].Text != "Alice, Alice asked otogi to note: the group meets on Fridays" {
+		t.Fatalf("book %+v", b)
+	}
+}
 
 // noting is an agent that keeps a memory and has remember.
 func noting() ProfileConfig {

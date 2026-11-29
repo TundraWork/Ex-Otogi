@@ -29,12 +29,37 @@ const rememberTool = "remember"
 // and a long one would be something pasted.
 const rememberMostRunes = 300
 
-// noter is remember in one reply: the messages it answers say who asked.
+// noter is remember in one reply: the messages it answers say who may have
+// asked.
 type noter struct {
 	m    *Module
 	p    *profile
 	to   otogi.Destination
 	msgs []otogi.Event
+}
+
+// asker is a sender of the messages a reply answers: as the reply's turn
+// names them, and as an entry's text does, without the operator mark.
+type asker struct {
+	id, name, plain string
+}
+
+// askers are the senders of the messages n answers that the platform names,
+// each once, in order.
+func (n *noter) askers() []asker {
+	var out []asker
+	for _, e := range n.msgs {
+		id := string(e.Actor.ID)
+		if id == "" || slices.ContainsFunc(out, func(a asker) bool { return a.id == id }) {
+			continue
+		}
+		out = append(out, asker{
+			id:    id,
+			name:  n.m.nameOf(e.Platform, id, speaker(e.Actor), string(e.Actor.Role)),
+			plain: withoutOperatorMark(n.m.nameOf(e.Platform, id, speaker(e.Actor), "")),
+		})
+	}
+	return out
 }
 
 func (n *noter) tool() llm.Tool {
@@ -45,18 +70,33 @@ func (n *noter) tool() llm.Tool {
 		names = append(names, c.name)
 	}
 	enum, _ := json.Marshal(names)
+	props := `"what":{"type":"string","description":"the thing itself, in a sentence naming whom it is about; not who asked you, when, or why"},` +
+		`"class":{"type":"string","enum":` + string(enum) + `,"description":` + jsonString("What kind of thing it is: "+strings.Join(classes, "; ")+".") + `}`
+	required := `"what","class"`
+	// A reply to several people's messages says which of them asked: the
+	// entry is about them, and names them.
+	askers := n.askers()
+	if len(askers) > 1 {
+		var who []string
+		for _, a := range askers {
+			if !slices.Contains(who, a.name) {
+				who = append(who, a.name)
+			}
+		}
+		byName, _ := json.Marshal(who)
+		props += `,"asked_by":{"type":"string","enum":` + string(byName) + `,"description":"which of them asked you to note it"}`
+		required += `,"asked_by"`
+	}
 	return llm.NewTool(llm.Function{
 		Name: rememberTool,
 		Description: "Note something in your memory of this chat now: only when someone asks you to remember it, or corrects something you remembered about them. " +
 			"What the chat says otherwise is taken into your memory later without this. Who asked and when are noted with it: write only the thing itself.",
-		Parameters: json.RawMessage(`{"type":"object","properties":{` +
-			`"what":{"type":"string","description":"the thing itself, in a sentence naming whom it is about; not who asked you, when, or why"},` +
-			`"class":{"type":"string","enum":` + string(enum) + `,"description":` + jsonString("What kind of thing it is: "+strings.Join(classes, "; ")+".") + `}},` +
-			`"required":["what","class"]}`),
+		Parameters: json.RawMessage(`{"type":"object","properties":{` + props + `},"required":[` + required + `]}`),
 	}, func(ctx context.Context, _ otogi.Event, args json.RawMessage) (any, error) {
 		var in struct {
-			What  string `json:"what"`
-			Class string `json:"class"`
+			What    string `json:"what"`
+			Class   string `json:"class"`
+			AskedBy string `json:"asked_by"`
 		}
 		if err := json.Unmarshal(args, &in); err != nil {
 			return nil, fmt.Errorf(`want {"what": ..., "class": ...}: %w`, err)
@@ -72,7 +112,11 @@ func (n *noter) tool() llm.Tool {
 		if !ok {
 			return nil, fmt.Errorf("class %q: want one of %s", in.Class, strings.Join(names, ", "))
 		}
-		text, err := n.note(ctx, what, class)
+		by, err := askedBy(askers, in.AskedBy)
+		if err != nil {
+			return nil, err
+		}
+		text, err := n.note(ctx, what, class, by)
 		if err != nil {
 			return nil, err
 		}
@@ -80,24 +124,38 @@ func (n *noter) tool() llm.Tool {
 	})
 }
 
-// note keeps what in the agent's memory, under class, as asked by the
-// senders of the messages it answers, and returns the entry's text.
-func (n *noter) note(ctx context.Context, what string, class memoryClass) (string, error) {
-	people := map[string]string{}
-	var askers []string
-	for _, e := range n.msgs {
-		id := string(e.Actor.ID)
-		if id == "" || people[id] != "" {
-			continue
+// askedBy is who of askers asked, by name: the one asker there is, or those
+// named so, two when two go by one name.
+func askedBy(askers []asker, name string) ([]asker, error) {
+	switch {
+	case len(askers) == 0:
+		return nil, errors.New("nobody named asked: nothing noted")
+	case len(askers) == 1:
+		return askers, nil
+	}
+	name = strings.TrimSpace(name)
+	by := slices.DeleteFunc(slices.Clone(askers), func(a asker) bool { return a.name != name && a.plain != name })
+	if len(by) == 0 {
+		var names []string
+		for _, a := range askers {
+			names = append(names, a.name)
 		}
-		people[id] = n.m.nameOf(e.Platform, id, speaker(e.Actor), string(e.Actor.Role))
-		askers = append(askers, withoutOperatorMark(n.m.nameOf(e.Platform, id, speaker(e.Actor), "")))
+		return nil, fmt.Errorf("asked_by %q: want one of %s", name, strings.Join(names, ", "))
 	}
-	if len(askers) == 0 {
-		return "", errors.New("nobody named asked: nothing noted")
+	return by, nil
+}
+
+// note keeps what in the agent's memory, under class, as asked by by and
+// about them, and returns the entry's text.
+func (n *noter) note(ctx context.Context, what string, class memoryClass, by []asker) (string, error) {
+	people := map[string]string{}
+	var plain []string
+	for _, a := range by {
+		people[a.id] = a.name
+		plain = append(plain, a.plain)
 	}
-	slices.Sort(askers)
-	text := strings.Join(askers, ", ") + " asked " + n.p.title() + " to note: " + what
+	slices.Sort(plain)
+	text := strings.Join(plain, ", ") + " asked " + n.p.title() + " to note: " + what
 	now := n.m.now()
 	e := memoryEntry{Text: text, People: people, Class: class.name, HalfLife: class.days, Reviewed: now, Created: now, Updated: now}
 	if err := n.m.store.keepMemory(ctx, n.p.Name, n.to, []memoryChange{{entry: e}}, nil); err != nil {
