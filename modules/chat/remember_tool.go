@@ -156,15 +156,18 @@ func askedBy(askers []asker, name string) ([]asker, error) {
 // about them, and returns the entry's text.
 func (n *noter) note(ctx context.Context, what string, class memoryClass, by []asker) (string, error) {
 	people := map[string]string{}
-	var plain []string
+	var plain, ids []string
 	for _, a := range by {
 		people[a.id] = a.name
 		plain = append(plain, a.plain)
+		ids = append(ids, string(n.to.Platform)+":"+a.id)
 	}
 	slices.Sort(plain)
+	slices.Sort(ids)
 	text := strings.Join(plain, ", ") + " asked " + n.p.title() + " to note: " + what
 	now := n.m.now()
-	e := memoryEntry{Text: text, People: people, Class: class.name, HalfLife: class.days, Reviewed: now, Created: now, Updated: now, Source: contract.FromRemember}
+	// Who asked, as a kept sticker's adder is named: platform:actor.
+	e := memoryEntry{Text: text, People: people, Class: class.name, HalfLife: class.days, Reviewed: now, Created: now, Updated: now, Source: contract.FromRemember, AddedBy: strings.Join(ids, ", ")}
 	if err := n.m.store.keepMemory(ctx, n.p.Name, n.to, []memoryChange{{entry: e}}, nil); err != nil {
 		return "", err
 	}

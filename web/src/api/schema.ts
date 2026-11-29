@@ -216,7 +216,7 @@ export interface paths {
         };
         /**
          * What agents remember of a chat
-         * @description One book per agent: those that keep a memory of the chat now, empty or not, and those that hold entries though their agent no longer keeps them (active false). Answers 503 while the chat module is not running.
+         * @description One book per agent and account: those in use, empty or not, and those that hold entries though not in use (active false): their agent no longer keeps a memory of the chat, or they are of an account other than the one the chat is seen with now. 404 when the bot has not seen the chat; 503 while the chat module is not running.
          */
         get: operations["list-chat-memory"];
         put?: never;
@@ -259,7 +259,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a memory
-         * @description From a book in use or not. Recorded as chat.memory by the caller.
+         * @description From any of the agent's books of the chat, in use or not, of any account. Recorded as chat.memory by the caller.
          */
         delete: operations["delete-chat-memory"];
         options?: never;
@@ -1152,7 +1152,7 @@ export interface components {
             url?: string;
         };
         Memory: {
-            /** @description For the operator's, who added it. */
+            /** @description For the operator's, who added it; for one the agent was asked to remember, who asked, as platform:actor, joined by ", " when several did (absent for those noted before this was kept). */
             added_by?: string;
             /**
              * Format: double
@@ -1190,7 +1190,9 @@ export interface components {
             text: string;
         };
         MemoryBook: {
-            /** @description Whether the agent keeps a memory of the chat now. A book not in use is not read, and its entries may only be deleted. */
+            /** @description The bot's account the book is of. */
+            account: string;
+            /** @description Whether the agent keeps this book now: it keeps a memory of the chat, and the book is of the account the chat is seen with now. A book not in use is not read, and its entries may only be deleted; it is forgotten only while the agent keeps a memory at all. */
             active: boolean;
             /** @description The chat module's profile. */
             agent: string;
@@ -1212,7 +1214,9 @@ export interface components {
         };
         MemoryPerson: {
             actor: string;
-            /** @description Their name when it was noted. What they are called now is in the chat's people_seen. */
+            /** @description What they are called now, as the agent is told: noted unless they have been renamed since. */
+            name: string;
+            /** @description Their name when it was noted, without the marks of their standing. */
             noted: string;
         };
         Message: {

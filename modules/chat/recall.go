@@ -251,6 +251,27 @@ func renamedText(renamed []string) string {
 // marks, which the prompt explains only for turns that show them, and with
 // the operator mark only for an operator now.
 func (m *Module) namesNow(ctx context.Context, to otogi.Destination, entries []memoryEntry) (names, renamed []string, err error) {
+	current, was, err := m.peopleNow(ctx, to, entries)
+	if err != nil {
+		return nil, nil, err
+	}
+	for k := range was {
+		renamed = append(renamed, bareName(k[1])+" is now "+current[k[0]])
+	}
+	for _, name := range current {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	slices.Sort(renamed)
+	return slices.Compact(names), renamed, nil
+}
+
+// peopleNow is what the people entries are about are called now, by actor,
+// as namesNow names them, and the pairs of an actor and a name noted for
+// them that is no name of theirs now. A standing is no new name: an entry
+// noted before someone became an operator, the group's owner or an admin,
+// or stopped being one, names them still.
+func (m *Module) peopleNow(ctx context.Context, to otogi.Destination, entries []memoryEntry) (current map[string]string, renamed map[[2]string]bool, err error) {
 	noted := map[[2]string]bool{} // actor and a name noted for them
 	last := map[string]string{}   // actor → the name noted last, in entries' order
 	var actors []string
@@ -272,45 +293,36 @@ func (m *Module) namesNow(ctx context.Context, to otogi.Destination, entries []m
 	if err != nil {
 		return nil, nil, err
 	}
-	// A standing is no new name: an entry noted before someone became an
-	// operator, the group's owner or an admin, or stopped being one, names
-	// them still. The operator mark, a standing, is as they stand now.
-	noRole := strings.NewReplacer(" "+ownerMark, "", " "+adminMark, "").Replace
-	bare := func(name string) string { return noRole(strings.TrimSuffix(name, " "+operatorMark)) }
 	unknown := func(actor string) bool { // nothing says what they are called now
 		_, seen := shown[actor]
 		who, ok := m.known(to.Platform, actor)
 		return !seen && (!ok || who.name == "")
 	}
-	current := map[string]string{} // actor → name now
+	current = map[string]string{}
 	for _, a := range actors {
 		if unknown(a) {
-			current[a] = m.nameOf(to.Platform, a, bare(last[a]), "")
+			current[a] = m.nameOf(to.Platform, a, bareName(last[a]), "")
 		} else {
 			current[a] = m.nameOf(to.Platform, a, shown[a], "")
 		}
 	}
+	renamed = map[[2]string]bool{}
 	for k := range noted {
 		if unknown(k[0]) {
 			continue
 		}
 		now := current[k[0]]
-		if bare(now) == bare(k[1]) {
+		if bareName(now) == bareName(k[1]) {
 			continue
 		}
 		// With no message left in the chat, only the list's half of the name
 		// is known now: "Captain (Bob)" noted is no other name than "Captain".
-		if _, seen := shown[k[0]]; !seen && strings.HasPrefix(bare(k[1]), bare(now)+" (") && strings.HasSuffix(bare(k[1]), ")") {
+		if _, seen := shown[k[0]]; !seen && strings.HasPrefix(bareName(k[1]), bareName(now)+" (") && strings.HasSuffix(bareName(k[1]), ")") {
 			continue
 		}
-		renamed = append(renamed, bare(k[1])+" is now "+now)
+		renamed[k] = true
 	}
-	for _, a := range actors {
-		names = append(names, current[a])
-	}
-	slices.Sort(names)
-	slices.Sort(renamed)
-	return slices.Compact(names), renamed, nil
+	return current, renamed, nil
 }
 
 // recallRules is the system prompt of a recall request; {agent} is the

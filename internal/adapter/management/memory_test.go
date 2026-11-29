@@ -26,7 +26,7 @@ func (f *fakeMemory) Books(_ context.Context, to otogi.Destination) ([]chat.Memo
 	if to != memoryChat {
 		return nil, nil
 	}
-	return []chat.MemoryBook{{Agent: "eku", Title: "艾可", Active: f.active, Entries: f.book}}, nil
+	return []chat.MemoryBook{{Agent: "eku", Title: "艾可", Account: "main", Active: f.active, Entries: f.book}}, nil
 }
 
 func (f *fakeMemory) find(to otogi.Destination, agent string, id int64) (int, error) {
@@ -54,7 +54,7 @@ func (f *fakeMemory) Add(_ context.Context, to otogi.Destination, agent string, 
 	}
 	out := chat.Memory{ID: 9, Text: m.Text, Source: chat.FromPanel, AddedBy: by}
 	for id, name := range m.People {
-		out.People = append(out.People, chat.MemoryPerson{Actor: id, Noted: name})
+		out.People = append(out.People, chat.MemoryPerson{Actor: id, Noted: name, Name: name})
 	}
 	f.book = append(f.book, out)
 	return out, nil
@@ -94,7 +94,7 @@ func TestMemoryRoutes(t *testing.T) {
 	l.Record(ctx, otogi.Record{At: time.Now(), Kind: "event.received", Component: "kernel", Event: e.ID, Platform: e.Platform, Account: e.Account, Conversation: e.Conversation.ID, Payload: e})
 	at := time.Unix(1000, 0).UTC()
 	fake := &fakeMemory{active: true, book: []chat.Memory{
-		{ID: 1, Text: "Alice drinks tea", People: []chat.MemoryPerson{{Actor: "user:A", Noted: "Alice"}}, Class: "person", Source: chat.FromBatch, Noted: at, Updated: at, Clarity: 0.8, Forgets: at.Add(time.Hour)},
+		{ID: 1, Text: "Alice drinks tea", People: []chat.MemoryPerson{{Actor: "user:A", Noted: "Alice", Name: "Alicia"}}, Class: "person", Source: chat.FromBatch, Noted: at, Updated: at, Clarity: 0.8, Forgets: at.Add(time.Hour)},
 		{ID: 2, Text: "The chat calls the bot ds", Source: chat.FromPanel, AddedBy: "mihari", Noted: at, Updated: at},
 	}}
 	running := true
@@ -120,10 +120,10 @@ func TestMemoryRoutes(t *testing.T) {
 		code               int
 		contains           string
 	}{
-		{"GET", base, "", 200, `{"books":[{"agent":"eku","title":"艾可","active":true,"entries":[{"id":1,"text":"Alice drinks tea","people":[{"actor":"user:A","noted":"Alice"}],"class":"person","source":"batch","noted_at":"1970-01-01T00:16:40Z","updated_at":"1970-01-01T00:16:40Z","clarity":0.8,"forgets_at":"1970-01-01T01:16:40Z"},{"id":2,"text":"The chat calls the bot ds","people":[],"source":"panel","added_by":"mihari","noted_at":"1970-01-01T00:16:40Z","updated_at":"1970-01-01T00:16:40Z"}]}]}`},
+		{"GET", base, "", 200, `{"books":[{"agent":"eku","title":"艾可","account":"main","active":true,"entries":[{"id":1,"text":"Alice drinks tea","people":[{"actor":"user:A","noted":"Alice","name":"Alicia"}],"class":"person","source":"batch","noted_at":"1970-01-01T00:16:40Z","updated_at":"1970-01-01T00:16:40Z","clarity":0.8,"forgets_at":"1970-01-01T01:16:40Z"},{"id":2,"text":"The chat calls the bot ds","people":[],"source":"panel","added_by":"mihari","noted_at":"1970-01-01T00:16:40Z","updated_at":"1970-01-01T00:16:40Z"}]}]}`},
 		{"GET", "/api/modules/chat/memory/telegram:chat:2", "", 404, "the bot has not seen chat telegram:chat:2"},
 		{"GET", "/api/modules/chat/memory/nonsense", "", 400, "want <platform>:<conversation>"},
-		{"POST", base + "/eku", `{"text":"Bob is new","people":{"user:B":"Bob"}}`, 201, `"people":[{"actor":"user:B","noted":"Bob"}],"source":"panel","added_by":"management API"`},
+		{"POST", base + "/eku", `{"text":"Bob is new","people":{"user:B":"Bob"}}`, 201, `"people":[{"actor":"user:B","noted":"Bob","name":"Bob"}],"source":"panel","added_by":"management API"`},
 		{"POST", base + "/eku", `{"text":" "}`, 422, "invalid memory"},
 		{"POST", base + "/nobody", `{"text":"x"}`, 404, "no such memory book"},
 		{"PATCH", base + "/eku/1", `{"text":"Alice drinks green tea"}`, 200, `"text":"Alice drinks green tea"`},

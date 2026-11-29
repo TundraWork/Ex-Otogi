@@ -17,7 +17,8 @@ import (
 // MemoryPerson is someone a memory is about.
 type MemoryPerson struct {
 	Actor string `json:"actor"`
-	Noted string `json:"noted" doc:"Their name when it was noted. What they are called now is in the chat's people_seen."`
+	Noted string `json:"noted" doc:"Their name when it was noted, without the marks of their standing."`
+	Name  string `json:"name" doc:"What they are called now, as the agent is told: noted unless they have been renamed since."`
 }
 
 // Memory is one entry of an agent's memory of a chat.
@@ -27,7 +28,7 @@ type Memory struct {
 	People  []MemoryPerson `json:"people" nullable:"false" doc:"Who it is about; empty when it is about the chat itself."`
 	Class   string         `json:"class,omitempty" doc:"What kind of thing it is; empty for the operator's."`
 	Source  string         `json:"source" enum:"batch,remember,panel" doc:"How it was first written: by a batch of messages, by the agent asked to remember, or by the operator here."`
-	AddedBy string         `json:"added_by,omitempty" doc:"For the operator's, who added it."`
+	AddedBy string         `json:"added_by,omitempty" doc:"For the operator's, who added it; for one the agent was asked to remember, who asked, as platform:actor, joined by \", \" when several did (absent for those noted before this was kept)."`
 	Noted   time.Time      `json:"noted_at"`
 	Updated time.Time      `json:"updated_at"`
 	Clarity *float64       `json:"clarity,omitempty" doc:"How clearly it is remembered, 1 when just reviewed; it is forgotten under 0.2. The operator's never fade and have none."`
@@ -37,7 +38,7 @@ type Memory struct {
 func memoryOf(m chat.Memory) Memory {
 	out := Memory{ID: m.ID, Text: m.Text, People: []MemoryPerson{}, Class: m.Class, Source: m.Source, AddedBy: m.AddedBy, Noted: m.Noted, Updated: m.Updated}
 	for _, p := range m.People {
-		out.People = append(out.People, MemoryPerson{Actor: p.Actor, Noted: p.Noted})
+		out.People = append(out.People, MemoryPerson{Actor: p.Actor, Noted: p.Noted, Name: p.Name})
 	}
 	if m.Source != chat.FromPanel {
 		clarity, forgets := m.Clarity, m.Forgets
@@ -50,7 +51,8 @@ func memoryOf(m chat.Memory) Memory {
 type MemoryBook struct {
 	Agent   string   `json:"agent" doc:"The chat module's profile."`
 	Title   string   `json:"title" doc:"What the agent is called."`
-	Active  bool     `json:"active" doc:"Whether the agent keeps a memory of the chat now. A book not in use is not read, and its entries may only be deleted."`
+	Account string   `json:"account" doc:"The bot's account the book is of."`
+	Active  bool     `json:"active" doc:"Whether the agent keeps this book now: it keeps a memory of the chat, and the book is of the account the chat is seen with now. A book not in use is not read, and its entries may only be deleted; it is forgotten only while the agent keeps a memory at all."`
 	Entries []Memory `json:"entries" nullable:"false" doc:"Oldest first."`
 }
 
@@ -123,7 +125,7 @@ func registerMemory(api huma.API, events *EventLog, memory func() (chat.MemoryAd
 		return problem(err)
 	}
 	huma.Register(api, huma.Operation{OperationID: "list-chat-memory", Method: http.MethodGet, Path: "/api/modules/chat/memory/{chat}", Summary: "What agents remember of a chat",
-		Description: "One book per agent: those that keep a memory of the chat now, empty or not, and those that hold entries though their agent no longer keeps them (active false). Answers 503 while the chat module is not running.", Tags: tags},
+		Description: "One book per agent and account: those in use, empty or not, and those that hold entries though not in use (active false): their agent no longer keeps a memory of the chat, or they are of an account other than the one the chat is seen with now. 404 when the bot has not seen the chat; 503 while the chat module is not running.", Tags: tags},
 		func(ctx context.Context, in *ChatPath) (*struct{ Body MemoryList }, error) {
 			admin, to, err := open(ctx, in.Chat)
 			if err != nil {
@@ -135,7 +137,7 @@ func registerMemory(api huma.API, events *EventLog, memory func() (chat.MemoryAd
 			}
 			out := MemoryList{Books: make([]MemoryBook, len(books))}
 			for i, b := range books {
-				out.Books[i] = MemoryBook{Agent: b.Agent, Title: b.Title, Active: b.Active, Entries: make([]Memory, len(b.Entries))}
+				out.Books[i] = MemoryBook{Agent: b.Agent, Title: b.Title, Account: b.Account, Active: b.Active, Entries: make([]Memory, len(b.Entries))}
 				for j, m := range b.Entries {
 					out.Books[i].Entries[j] = memoryOf(m)
 				}
@@ -178,7 +180,7 @@ func registerMemory(api huma.API, events *EventLog, memory func() (chat.MemoryAd
 			return &struct{ Body Memory }{memoryOf(m)}, nil
 		})
 	huma.Register(api, huma.Operation{OperationID: "delete-chat-memory", Method: http.MethodDelete, Path: "/api/modules/chat/memory/{chat}/{agent}/{id}", Summary: "Delete a memory",
-		Description: "From a book in use or not. Recorded as chat.memory by the caller.", Tags: tags,
+		Description: "From any of the agent's books of the chat, in use or not, of any account. Recorded as chat.memory by the caller.", Tags: tags,
 		DefaultStatus: http.StatusNoContent},
 		func(ctx context.Context, in *MemoryPath) (*struct{}, error) {
 			admin, to, err := open(ctx, in.Chat)

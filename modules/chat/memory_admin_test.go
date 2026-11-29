@@ -64,7 +64,7 @@ func TestMemoryBatchOnlyReadsTheOperatorsEntries(t *testing.T) {
 	if len(b) != 3 {
 		t.Fatalf("book %+v", b)
 	}
-	if _, err := h.m.store.db.ExecContext(context.Background(), "UPDATE memories SET source = ? WHERE id = ?", contract.FromRemember, b[2].ID); err != nil {
+	if _, err := h.m.store.db.ExecContext(context.Background(), "UPDATE memories SET source = ?, added_by = ? WHERE id = ?", contract.FromRemember, "telegram:user:Alice", b[2].ID); err != nil {
 		t.Fatal(err)
 	}
 	h.chatter("Alice", "b", 20)
@@ -82,8 +82,8 @@ func TestMemoryBatchOnlyReadsTheOperatorsEntries(t *testing.T) {
 	}
 	// Merged into the entry the agent was asked to remember, it is still
 	// that, though the batch's was merged with it.
-	if b[1].Source != contract.FromRemember {
-		t.Errorf("merged into a remember entry, its source became %q", b[1].Source)
+	if b[1].Source != contract.FromRemember || b[1].AddedBy != "telegram:user:Alice" {
+		t.Errorf("merged into a remember entry, it became %q added by %q", b[1].Source, b[1].AddedBy)
 	}
 	recs := h.memoryRecords()
 	refused := fmt.Sprint(payloadOf(recs[len(recs)-1])["refused"])
@@ -145,8 +145,9 @@ func TestMemoryAdmin(t *testing.T) {
 	}{
 		{contract.NewMemory{Text: "  "}, contract.ErrInvalidMemory},
 		{contract.NewMemory{Text: strings.Repeat("あ", memoryAdminMostRunes+1)}, contract.ErrInvalidMemory},
-		{contract.NewMemory{Text: "fine", People: map[string]string{"user:Alice": " "}}, contract.ErrInvalidMemory},
+		{contract.NewMemory{Text: "⟦⟧"}, contract.ErrInvalidMemory},
 		{contract.NewMemory{Text: "fine", People: map[string]string{"": "Alice"}}, contract.ErrInvalidMemory},
+		{contract.NewMemory{Text: "fine", People: map[string]string{"user: Alice": "Alice"}}, contract.ErrInvalidMemory},
 	} {
 		if _, err := a.Add(ctx, chat1, "otogi", c.m, "panel:mihari"); !errors.Is(err, c.err) {
 			t.Errorf("%+v: %v", c.m, err)
@@ -159,8 +160,16 @@ func TestMemoryAdmin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Text != "Alice owns the chat" || m.Source != contract.FromPanel || m.AddedBy != "panel:mihari" || len(m.People) != 1 || m.People[0].Noted != "Alice" || !m.Forgets.IsZero() {
+	if m.Text != "Alice owns the chat" || m.Source != contract.FromPanel || m.AddedBy != "panel:mihari" || len(m.People) != 1 || m.People[0].Noted != "Alice" || m.People[0].Name != "Alice" || !m.Forgets.IsZero() {
 		t.Fatalf("added %+v", m)
+	}
+	// Someone the directory knows no name for is named by their ID.
+	nameless, err := a.Add(ctx, chat1, "otogi", contract.NewMemory{Text: "Z is new", People: map[string]string{"user:Z": " "}}, "panel:mihari")
+	if err != nil || nameless.People[0].Noted != "user:Z" {
+		t.Fatalf("someone with no name: %+v %v", nameless, err)
+	}
+	if err := a.Remove(ctx, chat1, "otogi", nameless.ID, "panel:mihari"); err != nil {
+		t.Fatal(err)
 	}
 	h.chatter("Alice", "a", 20)
 	h.remember()
@@ -219,7 +228,73 @@ func TestMemoryAdmin(t *testing.T) {
 			actions = append(actions, fmt.Sprint(p["action"]))
 		}
 	}
-	if got := strings.Join(actions, " "); got != "add edit edit delete" {
+	if got := strings.Join(actions, " "); got != "add add delete edit edit delete" {
 		t.Errorf("recorded %s", got)
+	}
+}
+
+// A chat's books are of every account: one of an account other than the
+// chat's now is listed as not in use, and its entries may be deleted, by
+// their number, but not edited.
+func TestMemoryAdminOtherAccounts(t *testing.T) {
+	ctx := context.Background()
+	h := newMemoryHarness(t, MemoryConfig{Provider: "mem", Model: "mm", Batch: 20}, 0)
+	a := memoryAdmin{h.m}
+	old := chat1
+	old.Account = "old"
+	e := memoryEntry{Text: "Alice drinks tea", People: map[string]string{"user:Alice": "Alice"}, Class: "person", HalfLife: 90, Reviewed: h.now, Created: h.now, Updated: h.now}
+	if err := h.m.store.keepMemory(ctx, "otogi", old, []memoryChange{{entry: e}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	books, err := a.Books(ctx, chat1)
+	if err != nil || len(books) != 2 || books[0].Account != "main" || !books[0].Active || books[1].Account != "old" || books[1].Active || len(books[1].Entries) != 1 {
+		t.Fatalf("books %+v %v", books, err)
+	}
+	id := books[1].Entries[0].ID
+	if _, err := a.Edit(ctx, chat1, "otogi", id, "x", nil, "panel:mihari"); !errors.Is(err, contract.ErrInactiveBook) {
+		t.Errorf("edit in another account's book: %v", err)
+	}
+	// The agent keeps a memory of another chat too: the entry is not of it.
+	h.host.lists[[2]string{"otogi", "telegram:chat:2"}] = "test"
+	other := chat1
+	other.Conversation = "chat:2"
+	if err := a.Remove(ctx, other, "otogi", id, "panel:mihari"); !errors.Is(err, contract.ErrNoMemory) {
+		t.Errorf("removed through another chat: %v", err)
+	}
+	if err := a.Remove(ctx, chat1, "otogi", id, "panel:mihari"); err != nil {
+		t.Fatal(err)
+	}
+	if b, err := h.m.store.book(ctx, "otogi", old); err != nil || len(b) != 0 {
+		t.Fatalf("book %+v %v", b, err)
+	}
+}
+
+// Who an entry is about is named as the agent is told: the name noted, and
+// the one they go by now when namesNow says they were renamed.
+func TestMemoryAdminNamesAsTheAgentIsTold(t *testing.T) {
+	ctx := context.Background()
+	h := newMemoryHarness(t, MemoryConfig{Provider: "mem", Model: "mm", Batch: 20}, 0)
+	h.noted(chat1, "Alice drinks tea", map[string]string{"user:Alice": "Alice " + adminMark}, h.now)
+	h.noted(chat1, "Bob has a cat", map[string]string{"user:Bob": "Bob"}, h.now)
+	h.mustHandle(h.message("Alice", "hi", func(e *otogi.Event) { e.Actor.Name = "Alicia" }))
+	h.mustHandle(h.message("Bob", "hi"))
+	book := h.book(chat1)
+	_, renamed, err := h.m.namesNow(ctx, chat1, book)
+	if err != nil || strings.Join(renamed, "; ") != "Alice is now Alicia" {
+		t.Fatalf("namesNow says %v %v", renamed, err)
+	}
+	books, err := memoryAdmin{h.m}.Books(ctx, chat1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]contract.MemoryPerson{}
+	for _, m := range books[0].Entries {
+		got[m.People[0].Actor] = m.People[0]
+	}
+	if p := got["user:Alice"]; p.Noted != "Alice" || p.Name != "Alicia" {
+		t.Errorf("renamed: %+v", p)
+	}
+	if p := got["user:Bob"]; p.Noted != "Bob" || p.Name != "Bob" {
+		t.Errorf("not renamed: %+v", p)
 	}
 }

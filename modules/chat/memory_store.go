@@ -333,35 +333,51 @@ func setMark(ctx context.Context, db execer, profile string, to otogi.Destinatio
 	return nil
 }
 
-// memoryAgents are the agents that remember something of a chat.
-func (s *store) memoryAgents(ctx context.Context, to otogi.Destination) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT DISTINCT profile FROM memories WHERE platform = ? AND account = ? AND conversation = ? ORDER BY profile",
-		to.Platform, to.Account, to.Conversation)
+// memoryBook names a book: its agent, and the chat it is of.
+type memoryBook struct {
+	profile string
+	to      otogi.Destination
+}
+
+// memoryBooks are the books of a platform's conversation that hold
+// entries, of any account.
+func (s *store) memoryBooks(ctx context.Context, platform otogi.PlatformID, conversation otogi.ConversationID) ([]memoryBook, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT DISTINCT profile, account FROM memories WHERE platform = ? AND conversation = ? ORDER BY profile, account",
+		platform, conversation)
 	if err != nil {
 		return nil, fmt.Errorf("chat store: read memory: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	var out []string
+	var out []memoryBook
 	for rows.Next() {
-		var p string
-		if err := rows.Scan(&p); err != nil {
+		b := memoryBook{to: otogi.Destination{Platform: platform, Conversation: conversation}}
+		if err := rows.Scan(&b.profile, &b.to.Account); err != nil {
 			return nil, fmt.Errorf("chat store: read memory: %w", err)
 		}
-		out = append(out, p)
+		out = append(out, b)
 	}
 	return out, rows.Err()
 }
 
-// memoryOf returns entry id of an agent's memory of a chat, or false when
-// that book has no such entry.
-func (s *store) memoryOf(ctx context.Context, profile string, to otogi.Destination, id int64) (memoryEntry, bool, error) {
-	e, err := scanMemory(s.db.QueryRowContext(ctx, `SELECT `+memoryColumns+` FROM memories
-		WHERE id = ? AND profile = ? AND platform = ? AND account = ? AND conversation = ?`, id, profile, to.Platform, to.Account, to.Conversation))
+// memoryByID returns entry id and the book it is in, or false when there
+// is no such entry.
+func (s *store) memoryByID(ctx context.Context, id int64) (memoryBook, memoryEntry, bool, error) {
+	var b memoryBook
+	row := s.db.QueryRowContext(ctx, `SELECT profile, platform, account, conversation, `+memoryColumns+` FROM memories WHERE id = ?`, id)
+	e, err := scanMemory(prefixed{row, []any{&b.profile, &b.to.Platform, &b.to.Account, &b.to.Conversation}})
 	if errors.Is(err, sql.ErrNoRows) {
-		return memoryEntry{}, false, nil
+		return memoryBook{}, memoryEntry{}, false, nil
 	}
-	return e, err == nil, err
+	return b, e, err == nil, err
 }
+
+// prefixed scans the columns it has before those of row's Scan.
+type prefixed struct {
+	row  interface{ Scan(...any) error }
+	head []any
+}
+
+func (p prefixed) Scan(dest ...any) error { return p.row.Scan(append(p.head, dest...)...) }
 
 // addMemory adds e to an agent's memory of a chat, returning its ID.
 func (s *store) addMemory(ctx context.Context, profile string, to otogi.Destination, e memoryEntry) (int64, error) {

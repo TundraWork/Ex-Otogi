@@ -30,7 +30,7 @@ const (
 // Errors MemoryAdmin fails with.
 var (
 	// ErrNoBook is an agent that has no book of a chat: it does not keep
-	// a memory of it, and remembers nothing of it.
+	// a memory of it, and remembers nothing of it under any account.
 	ErrNoBook = errors.New("chat: no such memory book")
 	// ErrNoMemory is an entry not in the book named.
 	ErrNoMemory = errors.New("chat: no such memory")
@@ -41,11 +41,12 @@ var (
 	ErrInvalidMemory = errors.New("chat: invalid memory")
 )
 
-// MemoryPerson is someone an entry is about: their actor ID, and their name
-// when it was noted, without the marks of their standing. What they are
-// called now is the management plane's to say, from its directory.
+// MemoryPerson is someone an entry is about: their actor ID, their name when
+// it was noted, and what they are called now, as the agent is told it,
+// Noted unless they have been renamed since; both without the marks of
+// their standing.
 type MemoryPerson struct {
-	Actor, Noted string
+	Actor, Noted, Name string
 }
 
 // Memory is one entry of an agent's book of a chat.
@@ -55,8 +56,11 @@ type Memory struct {
 	People []MemoryPerson
 	// Class is what kind of thing it is; empty for the operator's.
 	Class string
-	// Source is FromBatch, FromRemember, or FromPanel; AddedBy, for
-	// FromPanel, who added it, as the management plane names its caller.
+	// Source is FromBatch, FromRemember, or FromPanel. AddedBy is, for
+	// FromPanel, who added it, as the management plane names its caller;
+	// for FromRemember, who asked, as platform:actor, joined by ", " when
+	// several did (empty for entries noted before it was kept). A rewrite
+	// keeps both; a merge keeps those of the entry merged into.
 	Source, AddedBy string
 	Noted, Updated  time.Time
 	// Clarity is how clearly it is remembered now, 1 when just reviewed;
@@ -68,11 +72,13 @@ type Memory struct {
 
 // MemoryBook is what an agent remembers of a chat.
 type MemoryBook struct {
-	// Agent is the profile's name; Title, what it is called.
-	Agent, Title string
-	// Active is whether the agent keeps a memory of the chat now. A book
-	// not in use is not read; it is not forgotten either unless the agent
-	// keeps a memory of other chats. Its entries may only be removed.
+	// Agent is the profile's name; Title, what it is called; Account, the
+	// bot's account the book is of.
+	Agent, Title, Account string
+	// Active is whether the agent keeps this book now: it keeps a memory of
+	// the chat, and the book is of the chat's account. A book not in use
+	// is not read; it is forgotten only while the agent keeps a memory at
+	// all. Its entries may only be removed.
 	Active bool
 	// Entries are oldest first.
 	Entries []Memory
@@ -89,13 +95,15 @@ type NewMemory struct {
 // change as chat.memory, by the given caller and on no event. It is safe
 // for concurrent use.
 type MemoryAdmin interface {
-	// Books returns every book of chat: those kept now, empty or not, and
-	// those that hold entries though their agent keeps them no longer.
+	// Books returns every book of chat's platform and conversation, of any
+	// account: those kept now, empty or not, and those that hold entries
+	// though not in use. chat's account is the one in use.
 	Books(ctx context.Context, chat otogi.Destination) ([]MemoryBook, error)
 	// Add adds the operator's entry to agent's book of chat. It fails with
-	// ErrNoBook when the agent does not keep a memory of chat, and with
-	// ErrInvalidMemory for text that is empty or too long once trimmed,
-	// or people with an empty ID or name.
+	// ErrNoBook when the agent has no book of chat, ErrInactiveBook when
+	// it does not keep one of chat's account now, and ErrInvalidMemory for
+	// text that is empty or too long once collapsed, or a person with no
+	// ID. A person with no name is named by their ID.
 	Add(ctx context.Context, chat otogi.Destination, agent string, m NewMemory, by string) (Memory, error)
 	// Edit sets entry id's text and, when people is not nil, who it is
 	// about; only the operator's entries take people. Nothing else of the
@@ -103,7 +111,8 @@ type MemoryAdmin interface {
 	// with ErrNoMemory, and with ErrInvalidMemory for people on an entry
 	// not the operator's.
 	Edit(ctx context.Context, chat otogi.Destination, agent string, id int64, text string, people map[string]string, by string) (Memory, error)
-	// Remove removes entry id, from a book in use or not. It fails with
-	// ErrNoBook or ErrNoMemory.
+	// Remove removes entry id of agent's books of chat's platform and
+	// conversation, in use or not, of any account. It fails with ErrNoBook
+	// or ErrNoMemory.
 	Remove(ctx context.Context, chat otogi.Destination, agent string, id int64, by string) error
 }

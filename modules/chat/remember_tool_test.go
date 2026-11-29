@@ -183,7 +183,7 @@ func TestRememberNotes(t *testing.T) {
 		t.Fatalf("noted %q (%s), want %q", got, failed, want)
 	}
 	b := h.book(chat1)
-	if len(b) != 1 || b[0].Text != want || b[0].Class != "event" || b[0].HalfLife != 7 || !b[0].Reviewed.Equal(h.now) || b[0].People["user:Alice"] != "Alice "+operatorMark || len(b[0].People) != 1 || b[0].Source != contract.FromRemember {
+	if len(b) != 1 || b[0].Text != want || b[0].Class != "event" || b[0].HalfLife != 7 || !b[0].Reviewed.Equal(h.now) || b[0].People["user:Alice"] != "Alice "+operatorMark || len(b[0].People) != 1 || b[0].Source != contract.FromRemember || b[0].AddedBy != "telegram:user:Alice" {
 		t.Fatalf("book %+v", b)
 	}
 }

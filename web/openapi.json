@@ -1000,7 +1000,7 @@
         "additionalProperties": false,
         "properties": {
           "added_by": {
-            "description": "For the operator's, who added it.",
+            "description": "For the operator's, who added it; for one the agent was asked to remember, who asked, as platform:actor, joined by \", \" when several did (absent for those noted before this was kept).",
             "type": "string"
           },
           "clarity": {
@@ -1084,8 +1084,12 @@
       "MemoryBook": {
         "additionalProperties": false,
         "properties": {
+          "account": {
+            "description": "The bot's account the book is of.",
+            "type": "string"
+          },
           "active": {
-            "description": "Whether the agent keeps a memory of the chat now. A book not in use is not read, and its entries may only be deleted.",
+            "description": "Whether the agent keeps this book now: it keeps a memory of the chat, and the book is of the account the chat is seen with now. A book not in use is not read, and its entries may only be deleted; it is forgotten only while the agent keeps a memory at all.",
             "type": "boolean"
           },
           "agent": {
@@ -1107,6 +1111,7 @@
         "required": [
           "agent",
           "title",
+          "account",
           "active",
           "entries"
         ],
@@ -1155,14 +1160,19 @@
           "actor": {
             "type": "string"
           },
+          "name": {
+            "description": "What they are called now, as the agent is told: noted unless they have been renamed since.",
+            "type": "string"
+          },
           "noted": {
-            "description": "Their name when it was noted. What they are called now is in the chat's people_seen.",
+            "description": "Their name when it was noted, without the marks of their standing.",
             "type": "string"
           }
         },
         "required": [
           "actor",
-          "noted"
+          "noted",
+          "name"
         ],
         "type": "object"
       },
@@ -3088,7 +3098,7 @@
     },
     "/api/modules/chat/memory/{chat}": {
       "get": {
-        "description": "One book per agent: those that keep a memory of the chat now, empty or not, and those that hold entries though their agent no longer keeps them (active false). Answers 503 while the chat module is not running.",
+        "description": "One book per agent and account: those in use, empty or not, and those that hold entries though not in use (active false): their agent no longer keeps a memory of the chat, or they are of an account other than the one the chat is seen with now. 404 when the bot has not seen the chat; 503 while the chat module is not running.",
         "operationId": "list-chat-memory",
         "parameters": [
           {
@@ -3196,7 +3206,7 @@
     },
     "/api/modules/chat/memory/{chat}/{agent}/{id}": {
       "delete": {
-        "description": "From a book in use or not. Recorded as chat.memory by the caller.",
+        "description": "From any of the agent's books of the chat, in use or not, of any account. Recorded as chat.memory by the caller.",
         "operationId": "delete-chat-memory",
         "parameters": [
           {

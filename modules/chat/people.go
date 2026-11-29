@@ -46,6 +46,12 @@ func roleMark(role string) string {
 // so none of the marks between ⟦ and ⟧: what a name a platform gives, or
 // anything else people wrote that goes where the marks are explained, must
 // be before a model reads it.
+// bareName is a name without the marks of its bearer's standing: the
+// operator mark that ends it, and the group's.
+func bareName(name string) string {
+	return strings.NewReplacer(" "+ownerMark, "", " "+adminMark, "").Replace(strings.TrimSuffix(name, " "+operatorMark))
+}
+
 func withoutOperatorMark(s string) string {
 	s = strings.ReplaceAll(s, operatorMark, "")
 	return strings.TrimSpace(strings.NewReplacer("⟦", "", "⟧", "").Replace(s))
