@@ -66,12 +66,13 @@ func memoryQuestion(id string) decision.Question {
 // memoryCandidates is what p's memory of the chat of es is asked about
 // before it answers them: the entries about the people who sent es or a
 // message of the recent chat it sees, and those about no one, the chat's
-// own; with more than memoryCandidatesMost, those reviewed last.
-func (m *Module) memoryCandidates(ctx context.Context, p *profile, es []otogi.Event) ([]memoryEntry, error) {
+// own; with more than memoryCandidatesMost, those reviewed last. remembers
+// is whether p remembers anything of the chat at all.
+func (m *Module) memoryCandidates(ctx context.Context, p *profile, es []otogi.Event) (candidates []memoryEntry, remembers bool, err error) {
 	to := es[0].Destination()
 	book, err := m.store.book(ctx, p.Name, to)
 	if err != nil || len(book) == 0 {
-		return nil, err
+		return nil, false, err
 	}
 	present := map[string]bool{}
 	for _, e := range es {
@@ -80,7 +81,7 @@ func (m *Module) memoryCandidates(ctx context.Context, p *profile, es []otogi.Ev
 	if p.context > 0 {
 		recent, err := m.store.newest(ctx, to, p.context)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		for _, l := range recent {
 			if !l.Outgoing {
@@ -104,7 +105,7 @@ func (m *Module) memoryCandidates(ctx context.Context, p *profile, es []otogi.Ev
 		out = out[:memoryCandidatesMost]
 		slices.SortFunc(out, func(a, b memoryEntry) int { return cmp.Compare(a.ID, b.ID) })
 	}
-	return out, nil
+	return out, true, nil
 }
 
 // bring keeps of candidates those answers judge to bear on the reply, past

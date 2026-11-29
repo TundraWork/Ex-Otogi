@@ -91,6 +91,22 @@ func TestMemoryBrought(t *testing.T) {
 	}
 }
 
+// Remembering something of the chat, none of it about the people present,
+// nothing is asked, and the record says there were no candidates.
+func TestMemoryNoCandidates(t *testing.T) {
+	t.Parallel()
+	d := &decider{answer: memoryScores(nil)}
+	h := newJudged(t, d, bringer())
+	h.noted(chat1, "Carol sings", map[string]string{"user:Carol": "Carol"}, noteDay)
+	h.mustHandle(h.message("Alice", "otogi hi"))
+	if len(d.requests) != 0 {
+		t.Fatalf("%d decision requests", len(d.requests))
+	}
+	if rec, ok := lastReply(h)["recall"].(*memoryBrief); !ok || rec.Candidates != 0 || rec.Threshold != 0.8 || rec.Error != "" {
+		t.Fatalf("record %+v", lastReply(h)["recall"])
+	}
+}
+
 // With none past the threshold, nothing is brought, and the record says how
 // many were asked about.
 func TestMemoryNoneBrought(t *testing.T) {

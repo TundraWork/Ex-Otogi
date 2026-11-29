@@ -658,11 +658,17 @@ func (m *Module) briefEvents(ctx context.Context, p *profile, es []otogi.Event, 
 	}
 	var candidates []memoryEntry
 	if p.recalls() {
-		if candidates, err = m.memoryCandidates(ctx, p, es); err != nil {
+		var remembers bool
+		if candidates, remembers, err = m.memoryCandidates(ctx, p, es); err != nil {
 			return out, err
 		}
-		if len(candidates) > 0 {
+		// Remembering something of the chat, none of it about the people
+		// present, is recorded too: nothing was brought for want of
+		// candidates, not of a judgment.
+		if remembers {
 			out.recall = &memoryBrief{Candidates: len(candidates), Threshold: p.memory.recall}
+		}
+		if len(candidates) > 0 {
 			brief.Memories = make(map[string]string, len(candidates))
 			for _, e := range candidates {
 				id := memoryQuestionID(e.ID)
