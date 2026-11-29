@@ -695,7 +695,7 @@ func (m *Module) briefEvents(ctx context.Context, p *profile, es []otogi.Event, 
 		if out.lookup != nil {
 			out.lookup.Error = err.Error()
 		}
-		if out.recall != nil {
+		if out.recall != nil && len(candidates) > 0 { // with none, the memories were not asked about
 			out.recall.Error = err.Error()
 		}
 		return out, nil

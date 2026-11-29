@@ -124,6 +124,24 @@ func TestMemoryNoCandidates(t *testing.T) {
 	}
 }
 
+// With no candidates, a brief asked for the lookup alone that fails is no
+// failure of the memories, which were not asked about.
+func TestMemoryNoCandidatesLookupFails(t *testing.T) {
+	t.Parallel()
+	d := &decider{err: errors.New("decision: unavailable")}
+	p := lookingProfile("otogi")
+	p.Memory = &MemoryConfig{Recall: &MemoryRecallConfig{}}
+	h := newJudged(t, d, p)
+	h.noted(chat1, "Carol sings", map[string]string{"user:Carol": "Carol"}, noteDay)
+	h.mustHandle(h.message("Alice", "otogi which tea is in season?"))
+	if rec, ok := lastReply(h)["recall"].(*memoryBrief); !ok || rec.Candidates != 0 || rec.Error != "" {
+		t.Fatalf("recall record %+v", lastReply(h)["recall"])
+	}
+	if rec, ok := lastReply(h)["lookup"].(*briefed); !ok || !strings.Contains(rec.Error, "unavailable") {
+		t.Fatalf("lookup record %+v", lastReply(h)["lookup"])
+	}
+}
+
 // With none past the threshold, nothing is brought, and the record says how
 // many were asked about.
 func TestMemoryNoneBrought(t *testing.T) {
