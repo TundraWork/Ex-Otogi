@@ -22,16 +22,21 @@ const (
 	retryLookUp = 10 * time.Minute
 	// memberPages bounds a member list lookup; QQ gives 30 members a page.
 	memberPages = 20
-	// codeWhitelisted is QQ's answer to an API it opens only to whitelisted
-	// bots, as it does group info and member lists.
+	// codeWhitelisted and codeNoAccess are QQ's answers to an API it does
+	// not open to the bot: 11253, the API is open only to whitelisted bots,
+	// and 40012010 (应用无接口访问权限), the app has no access to it, as
+	// QQ answers for a group's member list to bots that may read the
+	// group's info.
 	codeWhitelisted = 11253
+	codeNoAccess    = 40012010
 )
 
 // directory completes events with what is known of their users and groups:
 // names the mapper learned from messages, and a group's name, description,
-// and member count from QQ's group info API. QQ opens that API (and the
-// member list) only to whitelisted bots; for others the first refusal is
-// recorded and the API is not asked again until restart.
+// and member count from QQ's group info API, and its members' names from
+// the member list. QQ opens each API to some bots only, one apart from the
+// other: a bot may read a group's info and not its member list. The first
+// refusal of an API is recorded, and it is not asked again until restart.
 type directory struct {
 	store  *qqstore.Store
 	api    *api
@@ -40,7 +45,7 @@ type directory struct {
 	now    func() time.Time
 
 	mu      sync.Mutex
-	refused map[string]bool      // API -> QQ refused it (not whitelisted)
+	refused map[string]bool      // API -> QQ does not open it to the bot
 	retry   map[string]time.Time // group -> when to try a failed lookup again
 }
 
@@ -153,17 +158,17 @@ func (d *directory) members(lookCtx, ctx context.Context, openid string) (int, e
 	return learned, nil
 }
 
-// failed records a lookup that did not work: QQ refusing a bot that is not
-// whitelisted, once, or any other failure, to be tried again later.
+// failed records a lookup that did not work: QQ not opening the API to the
+// bot, once, or any other failure, to be tried again later.
 func (d *directory) failed(api, group string, err error) {
 	var e *apiError
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if errors.As(err, &e) && e.Code == codeWhitelisted {
+	if errors.As(err, &e) && (e.Code == codeWhitelisted || e.Code == codeNoAccess) {
 		if !d.refused[api] {
 			d.refused[api] = true
-			d.log.Info("qq: group "+api+" is open only to whitelisted bots; names come from messages alone", "error", err)
-			d.record("driver.lookup", "skipped", map[string]any{"api": api, "group": group, "reason": "QQ opens it only to whitelisted bots", "error": err.Error()})
+			d.log.Info("qq: QQ does not open the group "+api+" API to this bot; names come from messages alone", "error", err)
+			d.record("driver.lookup", "skipped", map[string]any{"api": api, "group": group, "reason": "QQ does not open it to this bot", "error": err.Error()})
 		}
 		return
 	}

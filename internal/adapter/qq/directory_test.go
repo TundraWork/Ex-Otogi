@@ -73,8 +73,8 @@ func TestDirectoryLooksUpGroups(t *testing.T) {
 	}
 }
 
-// QQ refuses bots that are not whitelisted: that is recorded once, and the
-// API is not asked again; names from messages still fill events.
+// QQ refuses bots that are not whitelisted (11253): that is recorded once,
+// and the API is not asked again; names from messages still fill events.
 func TestDirectoryWithoutWhitelist(t *testing.T) {
 	f := newFakeQQ(t)
 	f.handle = func(w http.ResponseWriter, r *http.Request, _ string) bool {
@@ -107,5 +107,51 @@ func TestDirectoryWithoutWhitelist(t *testing.T) {
 	}
 	if asked != 1 || !slices.Equal(rec.kinds(), []string{"driver.lookup:skipped"}) {
 		t.Fatalf("asked %d times, records %v", asked, rec.kinds())
+	}
+}
+
+// QQ may open a group's info to a bot and not its member list, answering
+// 40012010 for that: the refusal is recorded once, as skipped, and the
+// member list is not asked again when the info is, a day later.
+func TestDirectoryMemberListRefused(t *testing.T) {
+	f := newFakeQQ(t)
+	f.handle = func(w http.ResponseWriter, r *http.Request, _ string) bool {
+		switch r.URL.Path {
+		case "/v2/groups/G1/info":
+			_, _ = io.WriteString(w, `{"group_openid":"G1","group_name":"茶话会","group_finger_memo":"","group_member_num":5}`)
+		case "/v2/groups/G1/members":
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = io.WriteString(w, `{"code":40012010,"message":"应用无接口访问权限"}`)
+		default:
+			return false
+		}
+		return true
+	}
+	rec := &recorder{}
+	d, _ := newDirectory(t, f, rec)
+	now := time.Now()
+	d.now = func() time.Time { return now }
+	for range 2 {
+		e := groupEvent("M1")
+		if err := d.complete(context.Background(), &e); err != nil {
+			t.Fatal(err)
+		}
+		if e.Conversation.Title != "茶话会" {
+			t.Fatalf("event %+v", e)
+		}
+		now = now.Add(25 * time.Hour)
+	}
+	info, members := 0, 0
+	for _, r := range f.requests {
+		switch {
+		case strings.Contains(r, "/info"):
+			info++
+		case strings.Contains(r, "/members"):
+			members++
+		}
+	}
+	want := []string{"driver.lookup:skipped", "driver.lookup:ok", "driver.lookup:ok"}
+	if info != 2 || members != 1 || !slices.Equal(rec.kinds(), want) {
+		t.Fatalf("info asked %d times, members %d, records %v", info, members, rec.kinds())
 	}
 }
