@@ -3,7 +3,7 @@ import { ToggleGroup } from "@base-ui/react/toggle-group";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { format } from "date-fns";
-import { Ellipsis, Pencil, Plus, ScrollText, Settings2, Trash2 } from "lucide-react";
+import { Check, Ellipsis, Pencil, Plus, ScrollText, Settings2, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { ApiError, type Schemas } from "@/api/client";
 import { LoadError } from "@/components/load-error";
@@ -453,8 +453,9 @@ function PeoplePicker({
           <Toggle
             key={p.actor}
             value={p.actor}
-            className={cn(chip, "border border-input data-pressed:border-transparent")}
+            className={cn(chip, "border border-input data-pressed:border-foreground/30")}
           >
+            {value[p.actor] !== undefined && <Check className="size-3.5" aria-hidden="true" />}
             {p.name}
           </Toggle>
         ))}
@@ -488,9 +489,6 @@ function AddDialog({
     mutationFn: () => addMemory(chat.id, book.agent, text, people),
     onSuccess: () => {
       toastManager.add({ type: "success", title: `Added to ${book.title}'s memory` });
-      setText("");
-      setPeople({});
-      setTouched(false);
       onClose();
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: memoryQuery(chat.id).queryKey }),
@@ -502,6 +500,16 @@ function AddDialog({
         if (!o) {
           add.reset();
           onClose();
+        }
+      }}
+      // Once added, the form empties when it has closed, not while it
+      // fades; closed otherwise, it keeps what was written.
+      onOpenChangeComplete={(o) => {
+        if (!o && add.isSuccess) {
+          setText("");
+          setPeople({});
+          setTouched(false);
+          add.reset();
         }
       }}
     >
