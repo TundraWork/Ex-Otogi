@@ -26,7 +26,7 @@ type memoryEntry struct {
 	Created  time.Time
 	Updated  time.Time
 	Source   string // how it was first written: contract.FromBatch, FromRemember, or FromPanel
-	AddedBy  string // for the operator's, who added it
+	AddedBy  string // for the operator's, who added it; for remember's, who asked, as platform:actor
 }
 
 // kept reports whether e is the operator's: never forgotten, and changed
