@@ -57,7 +57,11 @@ func openSQLite(path string) (*sql.DB, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("module store: create directory: %w", err)
 	}
-	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)")
+	// A transaction takes the write lock as it begins (_txlock), waiting out
+	// another writer for busy_timeout. One that took it only at its first
+	// write, after reading, would fail at once with SQLITE_BUSY once another
+	// connection had written since its read: WAL does not let it wait.
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path)+"?_pragma=journal_mode(WAL)&_pragma=synchronous(NORMAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate")
 	if err != nil {
 		return nil, fmt.Errorf("module store: open %s: %w", path, err)
 	}

@@ -59,6 +59,62 @@ func TestStoreIsolationAndPrefixes(t *testing.T) {
 	}
 }
 
+// A module's transaction that reads and then writes, begun while another
+// connection is writing, waits for it and reads what it wrote, rather than
+// failing at its write.
+func TestTransactionWaitsForAWriter(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(ctx, t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	db, err := s.Database(ctx, "m")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.ExecContext(ctx, "CREATE TABLE n (v INTEGER); INSERT INTO n VALUES (1)"); err != nil {
+		t.Fatal(err)
+	}
+	writer, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.ExecContext(ctx, "UPDATE n SET v = 2"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			done <- err
+			return
+		}
+		defer func() { _ = tx.Rollback() }()
+		var v int
+		if err := tx.QueryRowContext(ctx, "SELECT v FROM n").Scan(&v); err != nil {
+			done <- err
+			return
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE n SET v = ?", v*10); err != nil {
+			done <- err
+			return
+		}
+		done <- tx.Commit()
+	}()
+	time.Sleep(200 * time.Millisecond) // the other has begun, and read if it could
+	if err := writer.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("the second transaction failed: %v", err)
+	}
+	var v int
+	if err := db.QueryRowContext(ctx, "SELECT v FROM n").Scan(&v); err != nil || v != 20 {
+		t.Fatalf("v = %d, %v; want 20", v, err)
+	}
+}
+
 func TestTimers(t *testing.T) {
 	ctx := context.Background()
 	s, err := Open(ctx, t.TempDir())
