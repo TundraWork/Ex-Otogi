@@ -6,16 +6,19 @@ import {
   useQueryClient,
   useSuspenseQuery,
 } from "@tanstack/react-query";
-import { createFileRoute, Link, notFound } from "@tanstack/react-router";
+import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { format, isToday, isYesterday } from "date-fns";
 import { ArrowDown, ArrowLeft, Copy, Pencil, ScrollText, UserCog } from "lucide-react";
 import { type ReactElement, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { z } from "zod";
 import { ApiError, api, data, type Schemas } from "@/api/client";
 import { Ago } from "@/components/ago";
 import { LoadError } from "@/components/load-error";
+import { MemoryView } from "@/components/memory-view";
 import { Picture } from "@/components/picture";
 import { NotFound } from "@/components/route-states";
+import { Segmented } from "@/components/segmented";
 import { listed, type PeopleList, peopleLists } from "@/components/settings/people-lists";
 import { type JSONSchema, label } from "@/components/settings/schema";
 import type { SettingsSearch } from "@/components/settings/settings-card";
@@ -34,9 +37,16 @@ import { listMeta, moduleMeta, moduleState, platformMeta } from "@/lib/meta";
 import { sectionPages } from "@/lib/settings";
 import { cn } from "@/lib/utils";
 import { chatQuery, messagesQuery } from "@/queries/chats";
+import { memoryQuery } from "@/queries/memory";
 import { modulesQuery, type Subject, settingsQuery } from "@/queries/modules";
 
+// view picks what the page shows of the chat: its messages, or with
+// "memory", what agents remember of it; agent names the book shown, as
+// agent@account.
+const search = z.object({ view: z.enum(["memory"]).optional(), agent: z.string().optional() });
+
 export const Route = createFileRoute("/_app/chats/$chat")({
+  validateSearch: search,
   loader: async ({ context, params }) => {
     try {
       return await context.queryClient.ensureQueryData(chatQuery(params.chat));
@@ -70,12 +80,18 @@ function NoSuchChat() {
 
 function ChatPage() {
   const { chat: id } = Route.useParams();
+  const { view, agent } = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
   const { data: chat } = useSuspenseQuery(chatQuery(id));
+  // The switch shows once an agent has a book of the chat, in use or not,
+  // or when the address asks for the memory, so its notices show too.
+  const memory = useQuery(memoryQuery(id));
+  const switchable = view === "memory" || (memory.data?.books.length ?? 0) > 0;
   const p = platformMeta(chat.platform);
   return (
     <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_19rem]">
       <section className="flex min-h-0 flex-col">
-        <header className="flex items-center gap-3 border-b px-4 py-3.5 sm:px-6">
+        <header className="flex flex-wrap items-center gap-x-3 gap-y-2.5 border-b px-4 py-3.5 sm:px-6">
           <Link
             to="/chats"
             activeOptions={{ exact: true }}
@@ -93,6 +109,23 @@ function ChatPage() {
               {chat.id}
             </span>
           </div>
+          {switchable && (
+            <Segmented
+              label="Show"
+              className="order-last flex-none sm:order-none sm:w-48"
+              value={view === "memory" ? "memory" : "messages"}
+              onChange={(v) =>
+                void navigate({
+                  search: (s) => ({ ...s, view: v === "memory" ? "memory" : undefined }),
+                  replace: true,
+                })
+              }
+              options={[
+                { value: "messages", label: "Messages" },
+                { value: "memory", label: "Memory" },
+              ]}
+            />
+          )}
           <Button
             variant="outline"
             size="sm"
@@ -115,7 +148,15 @@ function ChatPage() {
         <div className="border-b px-4 py-2 lg:hidden">
           <ModuleSwitches chat={chat} compact />
         </div>
-        <Conversation chat={id} people={senders(chat)} />
+        {view === "memory" ? (
+          <MemoryView
+            chat={chat}
+            agent={agent}
+            onAgent={(a) => void navigate({ search: (s) => ({ ...s, agent: a }), replace: true })}
+          />
+        ) : (
+          <Conversation chat={id} people={senders(chat)} />
+        )}
       </section>
       <aside className="hidden min-h-0 flex-col gap-5 overflow-y-auto border-l px-4 py-5 lg:flex">
         <ModuleSwitches chat={chat} />

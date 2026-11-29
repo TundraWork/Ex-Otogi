@@ -269,6 +269,7 @@ function TaskList({ filter, live, selected }: { filter: TaskFilter; live: boolea
         return (
           <Link
             to="/events"
+            from={Route.fullPath}
             search={(s) => ({ ...s, event: t.event })}
             className={cn(rowClass, taskColumns, selected === t.event && "bg-accent")}
           >
@@ -340,6 +341,7 @@ function RecordList({ filter, live, selected }: { filter: EventFilter; live: boo
         render={(r) => (
           <Link
             to="/events"
+            from={Route.fullPath}
             search={(s) => ({ ...s, record: r.id })}
             className={cn(
               rowClass,
