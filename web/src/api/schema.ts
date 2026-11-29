@@ -207,6 +207,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/modules/chat/memory/{chat}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What agents remember of a chat
+         * @description One book per agent: those that keep a memory of the chat now, empty or not, and those that hold entries though their agent no longer keeps them (active false). Answers 503 while the chat module is not running.
+         */
+        get: operations["list-chat-memory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/modules/chat/memory/{chat}/{agent}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add the operator's memory
+         * @description It is never forgotten, and no batch of messages changes it. 404 when the agent has no book of the chat, 409 when its book is not in use. Recorded as chat.memory by the caller.
+         */
+        post: operations["add-chat-memory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/modules/chat/memory/{chat}/{agent}/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a memory
+         * @description From a book in use or not. Recorded as chat.memory by the caller.
+         */
+        delete: operations["delete-chat-memory"];
+        options?: never;
+        head?: never;
+        /**
+         * Edit a memory
+         * @description Sets its text and, for the operator's, who it is about; nothing else, so when it fades does not change, and a batch may rewrite one that is not the operator's later. 422 for people on one that is not the operator's. Recorded as chat.memory by the caller.
+         */
+        patch: operations["edit-chat-memory"];
+        trace?: never;
+    };
     "/api/modules/media/sticker-packs": {
         parameters: {
             query?: never;
@@ -1087,6 +1151,70 @@ export interface components {
             locator?: components["schemas"]["ProviderLocator"];
             url?: string;
         };
+        Memory: {
+            /** @description For the operator's, who added it. */
+            added_by?: string;
+            /**
+             * Format: double
+             * @description How clearly it is remembered, 1 when just reviewed; it is forgotten under 0.2. The operator's never fade and have none.
+             */
+            clarity?: number;
+            /** @description What kind of thing it is; empty for the operator's. */
+            class?: string;
+            /**
+             * Format: date-time
+             * @description When it will be forgotten unless reviewed first. The operator's have none.
+             */
+            forgets_at?: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            noted_at: string;
+            /** @description Who it is about; empty when it is about the chat itself. */
+            people: components["schemas"]["MemoryPerson"][];
+            /**
+             * @description How it was first written: by a batch of messages, by the agent asked to remember, or by the operator here.
+             * @enum {string}
+             */
+            source: "batch" | "remember" | "panel";
+            text: string;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        MemoryBody: {
+            /** @description Who it is about: actor ID to name, as the chat's people_seen gives them. Left out, it is about the chat itself. */
+            people?: {
+                [key: string]: string;
+            };
+            /** @description At most 300 characters once spaces are collapsed. */
+            text: string;
+        };
+        MemoryBook: {
+            /** @description Whether the agent keeps a memory of the chat now. A book not in use is not read, and its entries may only be deleted. */
+            active: boolean;
+            /** @description The chat module's profile. */
+            agent: string;
+            /** @description Oldest first. */
+            entries: components["schemas"]["Memory"][];
+            /** @description What the agent is called. */
+            title: string;
+        };
+        MemoryEditBody: {
+            /** @description Who it is about; only the operator's memories take it. Left out, it stays as it is. */
+            people?: {
+                [key: string]: string;
+            };
+            /** @description At most 300 characters once spaces are collapsed. */
+            text: string;
+        };
+        MemoryList: {
+            books: components["schemas"]["MemoryBook"][];
+        };
+        MemoryPerson: {
+            actor: string;
+            /** @description Their name when it was noted. What they are called now is in the chat's people_seen. */
+            noted: string;
+        };
         Message: {
             extensions?: components["schemas"]["Extension"][] | null;
             parts?: components["schemas"]["Part"][] | null;
@@ -1874,6 +2002,148 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Module"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "list-chat-memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The chat as /whoami prints it, such as telegram:channel:123. */
+                chat: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryList"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "add-chat-memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The chat as /whoami prints it, such as telegram:channel:123. */
+                chat: string;
+                /** @description The chat module's profile. */
+                agent: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoryBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Memory"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "delete-chat-memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The chat as /whoami prints it, such as telegram:channel:123. */
+                chat: string;
+                /** @description The chat module's profile. */
+                agent: string;
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "edit-chat-memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The chat as /whoami prints it, such as telegram:channel:123. */
+                chat: string;
+                /** @description The chat module's profile. */
+                agent: string;
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MemoryEditBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Memory"];
                 };
             };
             /** @description Error */

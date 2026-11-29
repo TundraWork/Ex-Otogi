@@ -148,6 +148,11 @@ func (h *host) Service(name string) (any, bool) {
 	s, ok := h.services[name]
 	return s, ok
 }
+
+// Provide takes a service the module provides; the tests reach it through
+// the module itself.
+func (h *host) Provide(string, any) error { return nil }
+
 func (h *host) Module() otogi.ModuleID { return "chat" }
 
 func (h *host) Logger() *slog.Logger { return slog.New(slog.DiscardHandler) }

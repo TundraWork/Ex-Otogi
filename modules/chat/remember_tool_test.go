@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	contract "github.com/TundraWork/Ex-Otogi/pkg/chat"
 	"github.com/TundraWork/Ex-Otogi/pkg/llm"
 	"github.com/TundraWork/Ex-Otogi/pkg/otogi"
 )
@@ -182,7 +183,7 @@ func TestRememberNotes(t *testing.T) {
 		t.Fatalf("noted %q (%s), want %q", got, failed, want)
 	}
 	b := h.book(chat1)
-	if len(b) != 1 || b[0].Text != want || b[0].Class != "event" || b[0].HalfLife != 7 || !b[0].Reviewed.Equal(h.now) || b[0].People["user:Alice"] != "Alice "+operatorMark || len(b[0].People) != 1 {
+	if len(b) != 1 || b[0].Text != want || b[0].Class != "event" || b[0].HalfLife != 7 || !b[0].Reviewed.Equal(h.now) || b[0].People["user:Alice"] != "Alice "+operatorMark || len(b[0].People) != 1 || b[0].Source != contract.FromRemember {
 		t.Fatalf("book %+v", b)
 	}
 }

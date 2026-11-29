@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	contract "github.com/TundraWork/Ex-Otogi/pkg/chat"
 	"github.com/TundraWork/Ex-Otogi/pkg/decision"
 	"github.com/TundraWork/Ex-Otogi/pkg/llm"
 	"github.com/TundraWork/Ex-Otogi/pkg/markdown"
@@ -91,6 +92,7 @@ func (m *Module) Descriptor() otogi.ModuleDescriptor {
 	return otogi.ModuleDescriptor{
 		ID:         "chat",
 		Requires:   requires,
+		Provides:   []string{contract.MemoryAdminService},
 		Subscribes: []otogi.EventAction{otogi.ActionMessageCreated, otogi.ActionMessageEdited, otogi.ActionMessageDeleted},
 		Ordering:   otogi.OrderNone,
 		Timeout:    time.Duration(m.cfg.Timeout),
@@ -140,6 +142,9 @@ func (m *Module) Start(ctx context.Context, host otogi.Host) error {
 		if m.stickers, err = otogi.Lookup[mediasvc.Stickers](host, mediasvc.StickersService); err != nil {
 			return fmt.Errorf("media stickers: %w", err)
 		}
+	}
+	if err := host.Provide(contract.MemoryAdminService, contract.MemoryAdmin(memoryAdmin{m})); err != nil {
+		return err
 	}
 	if m.keepsMemory() {
 		if err := host.Schedule("memory", memoryEvery, m.remember); err != nil {

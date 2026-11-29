@@ -66,7 +66,8 @@ func memoryQuestion(id string) decision.Question {
 // memoryCandidates is what p's memory of the chat of es is asked about
 // before it answers them: the entries about the people who sent es or a
 // message of the recent chat it sees, and those about no one, the chat's
-// own; with more than memoryCandidatesMost, those reviewed last. remembers
+// own; with more than memoryCandidatesMost, the operator's first, then
+// those reviewed last. remembers
 // is whether p remembers anything of the chat at all.
 func (m *Module) memoryCandidates(ctx context.Context, p *profile, es []otogi.Event) (candidates []memoryEntry, remembers bool, err error) {
 	to := es[0].Destination()
@@ -101,7 +102,16 @@ func (m *Module) memoryCandidates(ctx context.Context, p *profile, es []otogi.Ev
 		}
 	}
 	if len(out) > memoryCandidatesMost {
-		slices.SortStableFunc(out, func(a, b memoryEntry) int { return b.Reviewed.Compare(a.Reviewed) })
+		// The operator's are few, added one by one, and meant to be used.
+		slices.SortStableFunc(out, func(a, b memoryEntry) int {
+			if a.kept() != b.kept() {
+				if a.kept() {
+					return -1
+				}
+				return 1
+			}
+			return b.Reviewed.Compare(a.Reviewed)
+		})
 		out = out[:memoryCandidatesMost]
 		slices.SortFunc(out, func(a, b memoryEntry) int { return cmp.Compare(a.ID, b.ID) })
 	}

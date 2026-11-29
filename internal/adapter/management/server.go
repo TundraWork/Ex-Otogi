@@ -15,6 +15,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humago"
 
+	"github.com/TundraWork/Ex-Otogi/pkg/chat"
 	"github.com/TundraWork/Ex-Otogi/pkg/media"
 	"github.com/TundraWork/Ex-Otogi/pkg/otogi"
 )
@@ -54,6 +55,9 @@ type ServerConfig struct {
 	// Stickers returns the running media module's sticker service, or
 	// false when it is not running; without it the sticker routes are absent.
 	Stickers func() (media.StickerAdmin, bool)
+	// Memory returns the running chat module's memory service, or false
+	// when it is not running; without it the memory routes are absent.
+	Memory func() (chat.MemoryAdmin, bool)
 	// Media fetches media people sent through the platform's driver.
 	Media func(context.Context, otogi.Destination, otogi.MediaSource) ([]byte, error)
 	// Version is the build, as the OpenAPI document names it.
@@ -304,6 +308,9 @@ func newAPI(cfg ServerConfig, signIn *signIn, every bool) (*http.ServeMux, huma.
 	}
 	if cfg.Stickers != nil || every {
 		registerStickers(api, cfg.Stickers)
+	}
+	if cfg.Memory != nil || every {
+		registerMemory(api, cfg.Events, cfg.Memory)
 	}
 	if cfg.Secrets != nil || every {
 		registerSecrets(api, cfg.Secrets)

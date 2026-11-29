@@ -17,6 +17,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	contract "github.com/TundraWork/Ex-Otogi/pkg/chat"
 	"github.com/TundraWork/Ex-Otogi/pkg/llm"
 	"github.com/TundraWork/Ex-Otogi/pkg/otogi"
 )
@@ -163,7 +164,7 @@ func (n *noter) note(ctx context.Context, what string, class memoryClass, by []a
 	slices.Sort(plain)
 	text := strings.Join(plain, ", ") + " asked " + n.p.title() + " to note: " + what
 	now := n.m.now()
-	e := memoryEntry{Text: text, People: people, Class: class.name, HalfLife: class.days, Reviewed: now, Created: now, Updated: now}
+	e := memoryEntry{Text: text, People: people, Class: class.name, HalfLife: class.days, Reviewed: now, Created: now, Updated: now, Source: contract.FromRemember}
 	if err := n.m.store.keepMemory(ctx, n.p.Name, n.to, []memoryChange{{entry: e}}, nil); err != nil {
 		return "", err
 	}

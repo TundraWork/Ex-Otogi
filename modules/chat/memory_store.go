@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	contract "github.com/TundraWork/Ex-Otogi/pkg/chat"
 	"github.com/TundraWork/Ex-Otogi/pkg/otogi"
 )
 
@@ -23,7 +25,13 @@ type memoryEntry struct {
 	Reviewed time.Time         // when it was noted, brought up again, or recalled last
 	Created  time.Time
 	Updated  time.Time
+	Source   string // how it was first written: contract.FromBatch, FromRemember, or FromPanel
+	AddedBy  string // for the operator's, who added it
 }
+
+// kept reports whether e is the operator's: never forgotten, and changed
+// by no batch.
+func (e memoryEntry) kept() bool { return e.Source == contract.FromPanel }
 
 // memoryMark is how far an agent has taken a chat into its memory: the last
 // message taken, and how many times in a row the batch after it was
@@ -44,7 +52,7 @@ func (k memoryMark) before(l line) bool {
 
 // book returns an agent's memory of a chat, oldest entry first.
 func (s *store) book(ctx context.Context, profile string, to otogi.Destination) ([]memoryEntry, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, text, people, class, half_life, reviewed_at, created_at, updated_at FROM memories
+	rows, err := s.db.QueryContext(ctx, `SELECT `+memoryColumns+` FROM memories
 		WHERE profile = ? AND platform = ? AND account = ? AND conversation = ? ORDER BY id`,
 		profile, to.Platform, to.Account, to.Conversation)
 	if err != nil {
@@ -53,22 +61,34 @@ func (s *store) book(ctx context.Context, profile string, to otogi.Destination) 
 	defer func() { _ = rows.Close() }()
 	var out []memoryEntry
 	for rows.Next() {
-		var e memoryEntry
-		var people string
-		var reviewed, created, updated int64
-		if err := rows.Scan(&e.ID, &e.Text, &people, &e.Class, &e.HalfLife, &reviewed, &created, &updated); err != nil {
-			return nil, fmt.Errorf("chat store: read memory: %w", err)
+		e, err := scanMemory(rows)
+		if err != nil {
+			return nil, err
 		}
-		if err := json.Unmarshal([]byte(people), &e.People); err != nil {
-			return nil, fmt.Errorf("chat store: decode memory people: %w", err)
-		}
-		e.Reviewed, e.Created, e.Updated = time.UnixMilli(reviewed), time.UnixMilli(created), time.UnixMilli(updated)
 		out = append(out, e)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("chat store: read memory: %w", err)
 	}
 	return out, nil
+}
+
+// memoryColumns are what scanMemory reads of an entry.
+const memoryColumns = "id, text, people, class, half_life, reviewed_at, created_at, updated_at, source, added_by"
+
+// scanMemory reads an entry's memoryColumns.
+func scanMemory(row interface{ Scan(...any) error }) (memoryEntry, error) {
+	var e memoryEntry
+	var people string
+	var reviewed, created, updated int64
+	if err := row.Scan(&e.ID, &e.Text, &people, &e.Class, &e.HalfLife, &reviewed, &created, &updated, &e.Source, &e.AddedBy); err != nil {
+		return e, fmt.Errorf("chat store: read memory: %w", err)
+	}
+	if err := json.Unmarshal([]byte(people), &e.People); err != nil {
+		return e, fmt.Errorf("chat store: decode memory people: %w", err)
+	}
+	e.Reviewed, e.Created, e.Updated = time.UnixMilli(reviewed), time.UnixMilli(created), time.UnixMilli(updated)
+	return e, nil
 }
 
 // mark returns how far an agent has taken a chat into its memory; the zero
@@ -219,9 +239,7 @@ func (s *store) keepMemory(ctx context.Context, profile string, to otogi.Destina
 		case c.delete:
 			_, err = tx.ExecContext(ctx, "DELETE FROM memories WHERE id = ?", e.ID)
 		case e.ID == 0:
-			_, err = tx.ExecContext(ctx, `INSERT INTO memories (profile, platform, account, conversation, text, people, class, half_life, reviewed_at, created_at, updated_at)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-				profile, to.Platform, to.Account, to.Conversation, e.Text, string(people), e.Class, e.HalfLife, e.Reviewed.UnixMilli(), e.Created.UnixMilli(), e.Updated.UnixMilli())
+			_, err = insertMemory(ctx, tx, profile, to, e)
 		default:
 			_, err = tx.ExecContext(ctx, "UPDATE memories SET text = ?, people = ?, class = ?, half_life = ?, reviewed_at = ?, created_at = ?, updated_at = ? WHERE id = ?",
 				e.Text, string(people), e.Class, e.HalfLife, e.Reviewed.UnixMilli(), e.Created.UnixMilli(), e.Updated.UnixMilli(), e.ID)
@@ -241,10 +259,27 @@ func (s *store) keepMemory(ctx context.Context, profile string, to otogi.Destina
 	return nil
 }
 
+// insertMemory inserts a new entry, returning its ID. Its source is the
+// batch's when unset.
+func insertMemory(ctx context.Context, db execer, profile string, to otogi.Destination, e memoryEntry) (int64, error) {
+	people, err := json.Marshal(e.People)
+	if err != nil {
+		return 0, fmt.Errorf("chat store: encode memory people: %w", err)
+	}
+	res, err := db.ExecContext(ctx, `INSERT INTO memories (profile, platform, account, conversation, text, people, class, half_life, reviewed_at, created_at, updated_at, source, added_by)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		profile, to.Platform, to.Account, to.Conversation, e.Text, string(people), e.Class, e.HalfLife, e.Reviewed.UnixMilli(), e.Created.UnixMilli(), e.Updated.UnixMilli(), cmp.Or(e.Source, contract.FromBatch), e.AddedBy)
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
 // reviewMemory reviews the entries ids at t with boost, in one transaction.
 // It goes by their half-life and review as they are now, since a batch may
 // have rewritten or merged them after they were read, and changes only
-// those two columns. An entry forgotten or merged away since is skipped.
+// those two columns. An entry forgotten or merged away since is skipped,
+// and so is the operator's, which never fades.
 func (s *store) reviewMemory(ctx context.Context, ids []int64, t time.Time, boost float64) error {
 	if len(ids) == 0 {
 		return nil
@@ -257,7 +292,7 @@ func (s *store) reviewMemory(ctx context.Context, ids []int64, t time.Time, boos
 	for _, id := range ids {
 		var e memoryEntry
 		var reviewed int64
-		err := tx.QueryRowContext(ctx, "SELECT half_life, reviewed_at FROM memories WHERE id = ?", id).Scan(&e.HalfLife, &reviewed)
+		err := tx.QueryRowContext(ctx, "SELECT half_life, reviewed_at FROM memories WHERE id = ? AND source != ?", id, contract.FromPanel).Scan(&e.HalfLife, &reviewed)
 		if errors.Is(err, sql.ErrNoRows) {
 			continue
 		}
@@ -296,4 +331,73 @@ func setMark(ctx context.Context, db execer, profile string, to otogi.Destinatio
 		return fmt.Errorf("chat store: keep memory mark: %w", err)
 	}
 	return nil
+}
+
+// memoryAgents are the agents that remember something of a chat.
+func (s *store) memoryAgents(ctx context.Context, to otogi.Destination) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT DISTINCT profile FROM memories WHERE platform = ? AND account = ? AND conversation = ? ORDER BY profile",
+		to.Platform, to.Account, to.Conversation)
+	if err != nil {
+		return nil, fmt.Errorf("chat store: read memory: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	var out []string
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, fmt.Errorf("chat store: read memory: %w", err)
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// memoryOf returns entry id of an agent's memory of a chat, or false when
+// that book has no such entry.
+func (s *store) memoryOf(ctx context.Context, profile string, to otogi.Destination, id int64) (memoryEntry, bool, error) {
+	e, err := scanMemory(s.db.QueryRowContext(ctx, `SELECT `+memoryColumns+` FROM memories
+		WHERE id = ? AND profile = ? AND platform = ? AND account = ? AND conversation = ?`, id, profile, to.Platform, to.Account, to.Conversation))
+	if errors.Is(err, sql.ErrNoRows) {
+		return memoryEntry{}, false, nil
+	}
+	return e, err == nil, err
+}
+
+// addMemory adds e to an agent's memory of a chat, returning its ID.
+func (s *store) addMemory(ctx context.Context, profile string, to otogi.Destination, e memoryEntry) (int64, error) {
+	id, err := insertMemory(ctx, s.db, profile, to, e)
+	if err != nil {
+		return 0, fmt.Errorf("chat store: keep memory: %w", err)
+	}
+	return id, nil
+}
+
+// editMemory sets entry id's text and, when people is not nil, who it is
+// about, and nothing else, so it undoes no review made meanwhile. It
+// reports false when the entry is gone.
+func (s *store) editMemory(ctx context.Context, id int64, text string, people map[string]string, t time.Time) (bool, error) {
+	query, args := "UPDATE memories SET text = ?, updated_at = ? WHERE id = ?", []any{text, t.UnixMilli(), id}
+	if people != nil {
+		encoded, err := json.Marshal(people)
+		if err != nil {
+			return false, fmt.Errorf("chat store: encode memory people: %w", err)
+		}
+		query, args = "UPDATE memories SET text = ?, people = ?, updated_at = ? WHERE id = ?", []any{text, string(encoded), t.UnixMilli(), id}
+	}
+	res, err := s.db.ExecContext(ctx, query, args...)
+	if err != nil {
+		return false, fmt.Errorf("chat store: keep memory: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// removeMemory removes entry id, reporting false when it was gone.
+func (s *store) removeMemory(ctx context.Context, id int64) (bool, error) {
+	res, err := s.db.ExecContext(ctx, "DELETE FROM memories WHERE id = ?", id)
+	if err != nil {
+		return false, fmt.Errorf("chat store: keep memory: %w", err)
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/TundraWork/Ex-Otogi/internal/adapter/telegram"
 	"github.com/TundraWork/Ex-Otogi/internal/kernel"
 	"github.com/TundraWork/Ex-Otogi/modules/utility"
+	chatsvc "github.com/TundraWork/Ex-Otogi/pkg/chat"
 	"github.com/TundraWork/Ex-Otogi/pkg/media"
 	"github.com/TundraWork/Ex-Otogi/pkg/otogi"
 	"github.com/TundraWork/Ex-Otogi/web"
@@ -198,6 +199,11 @@ func run(ctx context.Context, cfg Config, newLog func(format string) *slog.Logge
 			Stickers: func() (media.StickerAdmin, bool) {
 				s, ok := k.Service(media.StickerAdminService)
 				admin, isAdmin := s.(media.StickerAdmin)
+				return admin, ok && isAdmin
+			},
+			Memory: func() (chatsvc.MemoryAdmin, bool) {
+				s, ok := k.Service(chatsvc.MemoryAdminService)
+				admin, isAdmin := s.(chatsvc.MemoryAdmin)
 				return admin, ok && isAdmin
 			},
 			Ready: func() bool { return allReady(drivers) },

@@ -996,6 +996,176 @@
         ],
         "type": "object"
       },
+      "Memory": {
+        "additionalProperties": false,
+        "properties": {
+          "added_by": {
+            "description": "For the operator's, who added it.",
+            "type": "string"
+          },
+          "clarity": {
+            "description": "How clearly it is remembered, 1 when just reviewed; it is forgotten under 0.2. The operator's never fade and have none.",
+            "format": "double",
+            "type": "number"
+          },
+          "class": {
+            "description": "What kind of thing it is; empty for the operator's.",
+            "type": "string"
+          },
+          "forgets_at": {
+            "description": "When it will be forgotten unless reviewed first. The operator's have none.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "noted_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "people": {
+            "description": "Who it is about; empty when it is about the chat itself.",
+            "items": {
+              "$ref": "#/components/schemas/MemoryPerson"
+            },
+            "type": "array"
+          },
+          "source": {
+            "description": "How it was first written: by a batch of messages, by the agent asked to remember, or by the operator here.",
+            "enum": [
+              "batch",
+              "remember",
+              "panel"
+            ],
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "people",
+          "source",
+          "noted_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "MemoryBody": {
+        "additionalProperties": false,
+        "properties": {
+          "people": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Who it is about: actor ID to name, as the chat's people_seen gives them. Left out, it is about the chat itself.",
+            "type": "object"
+          },
+          "text": {
+            "description": "At most 300 characters once spaces are collapsed.",
+            "maxLength": 1200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "MemoryBook": {
+        "additionalProperties": false,
+        "properties": {
+          "active": {
+            "description": "Whether the agent keeps a memory of the chat now. A book not in use is not read, and its entries may only be deleted.",
+            "type": "boolean"
+          },
+          "agent": {
+            "description": "The chat module's profile.",
+            "type": "string"
+          },
+          "entries": {
+            "description": "Oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/Memory"
+            },
+            "type": "array"
+          },
+          "title": {
+            "description": "What the agent is called.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "title",
+          "active",
+          "entries"
+        ],
+        "type": "object"
+      },
+      "MemoryEditBody": {
+        "additionalProperties": false,
+        "properties": {
+          "people": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Who it is about; only the operator's memories take it. Left out, it stays as it is.",
+            "type": "object"
+          },
+          "text": {
+            "description": "At most 300 characters once spaces are collapsed.",
+            "maxLength": 1200,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "MemoryList": {
+        "additionalProperties": false,
+        "properties": {
+          "books": {
+            "items": {
+              "$ref": "#/components/schemas/MemoryBook"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "books"
+        ],
+        "type": "object"
+      },
+      "MemoryPerson": {
+        "additionalProperties": false,
+        "properties": {
+          "actor": {
+            "type": "string"
+          },
+          "noted": {
+            "description": "Their name when it was noted. What they are called now is in the chat's people_seen.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor",
+          "noted"
+        ],
+        "type": "object"
+      },
       "Message": {
         "additionalProperties": false,
         "properties": {
@@ -2913,6 +3083,243 @@
         "summary": "Every module compiled in",
         "tags": [
           "Modules"
+        ]
+      }
+    },
+    "/api/modules/chat/memory/{chat}": {
+      "get": {
+        "description": "One book per agent: those that keep a memory of the chat now, empty or not, and those that hold entries though their agent no longer keeps them (active false). Answers 503 while the chat module is not running.",
+        "operationId": "list-chat-memory",
+        "parameters": [
+          {
+            "description": "The chat as /whoami prints it, such as telegram:channel:123.",
+            "in": "path",
+            "name": "chat",
+            "required": true,
+            "schema": {
+              "description": "The chat as /whoami prints it, such as telegram:channel:123.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MemoryList"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "What agents remember of a chat",
+        "tags": [
+          "Memory"
+        ]
+      }
+    },
+    "/api/modules/chat/memory/{chat}/{agent}": {
+      "post": {
+        "description": "It is never forgotten, and no batch of messages changes it. 404 when the agent has no book of the chat, 409 when its book is not in use. Recorded as chat.memory by the caller.",
+        "operationId": "add-chat-memory",
+        "parameters": [
+          {
+            "description": "The chat as /whoami prints it, such as telegram:channel:123.",
+            "in": "path",
+            "name": "chat",
+            "required": true,
+            "schema": {
+              "description": "The chat as /whoami prints it, such as telegram:channel:123.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The chat module's profile.",
+            "in": "path",
+            "name": "agent",
+            "required": true,
+            "schema": {
+              "description": "The chat module's profile.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Memory"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Add the operator's memory",
+        "tags": [
+          "Memory"
+        ]
+      }
+    },
+    "/api/modules/chat/memory/{chat}/{agent}/{id}": {
+      "delete": {
+        "description": "From a book in use or not. Recorded as chat.memory by the caller.",
+        "operationId": "delete-chat-memory",
+        "parameters": [
+          {
+            "description": "The chat as /whoami prints it, such as telegram:channel:123.",
+            "in": "path",
+            "name": "chat",
+            "required": true,
+            "schema": {
+              "description": "The chat as /whoami prints it, such as telegram:channel:123.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The chat module's profile.",
+            "in": "path",
+            "name": "agent",
+            "required": true,
+            "schema": {
+              "description": "The chat module's profile.",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Delete a memory",
+        "tags": [
+          "Memory"
+        ]
+      },
+      "patch": {
+        "description": "Sets its text and, for the operator's, who it is about; nothing else, so when it fades does not change, and a batch may rewrite one that is not the operator's later. 422 for people on one that is not the operator's. Recorded as chat.memory by the caller.",
+        "operationId": "edit-chat-memory",
+        "parameters": [
+          {
+            "description": "The chat as /whoami prints it, such as telegram:channel:123.",
+            "in": "path",
+            "name": "chat",
+            "required": true,
+            "schema": {
+              "description": "The chat as /whoami prints it, such as telegram:channel:123.",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The chat module's profile.",
+            "in": "path",
+            "name": "agent",
+            "required": true,
+            "schema": {
+              "description": "The chat module's profile.",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemoryEditBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Memory"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Edit a memory",
+        "tags": [
+          "Memory"
         ]
       }
     },
