@@ -245,6 +245,36 @@ func TestMemoryOperations(t *testing.T) {
 	}
 }
 
+// What the book shows around an entry, which a memory model copies into
+// what it writes, is not kept in the entry: a class on a rewrite or merge,
+// the date and class before the text, who it is about after it.
+func TestMemoryAnswerLeavesOutWhatTheBookShows(t *testing.T) {
+	for _, c := range []struct{ line, text string }{
+		{"~ 10 | agent | Alice tested the stickers", "Alice tested the stickers"},
+		{"~ 10 | Agent| Alice tested the stickers", "Alice tested the stickers"},
+		{"= 10 11 | event | Alice and Bob met", "Alice and Bob met"},
+		{"~ 8 | [2026-11-29, news] ANT fell below 83", "ANT fell below 83"},
+		{"~ 16 | Bob may invite a bot (about: Alice (Al) ⟦group owner⟧ ⟦operator⟧, Bob)", "Bob may invite a bot"},
+		{"+ p1 | event | Alice met Bob (about: Alice)", "Alice met Bob"},
+		{"+ p1 | event | [2026-11-26, event] Alice met Bob", "Alice met Bob"},
+		// Only a class is taken out, and only from before the text.
+		{"~ 10 | hobby | knitting", "hobby | knitting"},
+		{"~ 10 | Alice says event | news is her job", "Alice says event | news is her job"},
+		{"~ 10 | Alice asked (about: the trip) and left", "Alice asked (about: the trip) and left"},
+	} {
+		ops, _, bad := parseMemory(c.line)
+		if len(bad) > 0 || len(ops) != 1 || ops[0].text != c.text {
+			t.Errorf("%q: %+v %v", c.line, ops, bad)
+		}
+	}
+	// Nothing left once they are taken out is no change.
+	for _, line := range []string{"~ 10 | agent |", "~ 10 | [2026-11-29, news]", "+ p1 | event | (about: Alice)"} {
+		if ops, _, bad := parseMemory(line); len(ops) != 0 || len(bad) != 1 {
+			t.Errorf("%q: %+v %v", line, ops, bad)
+		}
+	}
+}
+
 // A merge naming an entry twice is not taken, so no entry is read once
 // merged away; a person tagged twice in a new entry is about them once.
 func TestMemoryMergeNamesEachEntryOnce(t *testing.T) {

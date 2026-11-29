@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -535,7 +536,7 @@ func parseOp(l string) (op memoryOp, why string) {
 			}
 		}
 		name, text, ok := strings.Cut(text, "|")
-		if op.text = strings.Join(strings.Fields(text), " "); !ok || op.text == "" {
+		if op.text = entryText(text); !ok || op.text == "" {
 			return op, notAChange
 		}
 		if op.class, ok = classNamed(name); !ok {
@@ -543,7 +544,14 @@ func parseOp(l string) (op memoryOp, why string) {
 		}
 		return op, ""
 	case '~', '-', '=':
-		op.text = strings.Join(strings.Fields(text), " ")
+		// A rewrite or merge keeps its entry's class, but is often written
+		// with one, as + is: "~ 12 | event | ...". It is not the entry's.
+		if name, rest, ok := strings.Cut(text, "|"); ok {
+			if _, isClass := classNamed(name); isClass {
+				text = rest
+			}
+		}
+		op.text = entryText(text)
 		for _, f := range fields {
 			id, err := strconv.ParseInt(f, 10, 64)
 			if err != nil {
@@ -570,6 +578,20 @@ func parseOp(l string) (op memoryOp, why string) {
 		return op, ""
 	}
 	return op, notAChange
+}
+
+// bookShownBefore is the date and class bookText puts before an entry.
+var bookShownBefore = regexp.MustCompile(`^\[\d{4}-\d{2}-\d{2}, [^\]]*\]\s*`)
+
+// entryText is an answer's text for an entry, without what bookText shows
+// around one, which a memory model sometimes copies into what it writes:
+// the date and class before it, and who it is about after it.
+func entryText(s string) string {
+	s = bookShownBefore.ReplaceAllString(strings.Join(strings.Fields(s), " "), "")
+	if i := strings.LastIndex(s, "(about: "); i >= 0 && strings.HasSuffix(s, ")") {
+		s = strings.TrimSpace(s[:i])
+	}
+	return s
 }
 
 // memoryReport is what a memory answer did, for the record.
