@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/TundraWork/Ex-Otogi/pkg/decision"
+	"github.com/TundraWork/Ex-Otogi/pkg/otogi"
 )
 
 // bringer is an agent that keeps a memory and is brought what bears on a
@@ -71,6 +72,9 @@ func TestMemoryBrought(t *testing.T) {
 	if got := req.State.(briefState).Memories; len(got) != 6 || got["m1"] != "Alice drinks tea" || got["m3"] != "The group meets on Fridays" {
 		t.Errorf("memories %v", got)
 	}
+	if got := req.State.(briefState).Renamed; got != "" {
+		t.Errorf("renamed %q, with nobody renamed", got)
+	}
 	turn := lastUserText(h.llm["otogi"].requests[0])
 	note := "(" + broughtHeader + "\n- [2026-10-20] Alice drinks tea\n- [2026-10-20] Alice knits\n- [2026-10-20] The group meets on Fridays)"
 	if !strings.HasSuffix(turn, note) {
@@ -88,6 +92,19 @@ func TestMemoryBrought(t *testing.T) {
 	h.mustHandle(h.message("Alice", "and later?", replyingTo("agent-1")))
 	if next := h.llm["otogi"].requests[1]; len(next.Turns) < 2 || strings.Contains(next.Turns[0].Content.PlainText(), broughtHeader) {
 		t.Fatalf("the thread kept the memories brought: %+v", next.Turns)
+	}
+}
+
+// A candidate about someone called otherwise now is asked about with the
+// names that changed, as the chat the decision service reads names them now.
+func TestMemoryBroughtTellsOfNamesThatChanged(t *testing.T) {
+	t.Parallel()
+	d := &decider{answer: memoryScores(nil)}
+	h := newJudged(t, d, bringer())
+	h.noted(chat1, "Alice drinks tea", map[string]string{"user:Alice": "Alice"}, noteDay)
+	h.mustHandle(h.message("Alice", "otogi what should I drink?", func(e *otogi.Event) { e.Actor.Name = "Alicia" }))
+	if got := d.requests[0].State.(briefState).Renamed; got != "Names noted then that differ now: Alice is now Alicia." {
+		t.Fatalf("renamed %q", got)
 	}
 }
 

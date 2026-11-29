@@ -586,8 +586,11 @@ type (
 		Batch   []string     `json:"batch"`
 		Reply   *briefReply  `json:"reply,omitempty"`
 		Draft   *briefReply  `json:"draft,omitempty"`
-		// Memories are the agent's memories asked about, by question ID.
+		// Memories are the agent's memories asked about, by question ID;
+		// Renamed, the people they name who are called otherwise now, as
+		// History names them.
 		Memories map[string]string `json:"memories,omitempty"`
+		Renamed  string            `json:"renamed,omitempty"`
 	}
 	briefReply struct {
 		Text   string   `json:"text"`
@@ -675,6 +678,13 @@ func (m *Module) briefEvents(ctx context.Context, p *profile, es []otogi.Event, 
 				brief.Memories[id] = withoutOperatorMark(e.Text)
 				questions[id] = memoryQuestion(id)
 			}
+			// Candidates are the present people's by actor ID; the
+			// memories name them as they were called when noted.
+			_, renamed, err := m.namesNow(ctx, es[0].Destination(), candidates)
+			if err != nil {
+				return out, err
+			}
+			brief.Renamed = renamedText(renamed)
 		}
 	}
 	if len(questions) == 0 {
