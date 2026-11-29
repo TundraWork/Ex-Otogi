@@ -171,6 +171,9 @@ func (m *Module) respond(ctx context.Context, inv otogi.Invocation, a ask, until
 	if recall != nil {
 		tools[recallTool] = recall.tool()
 	}
+	if p.memory != nil && p.memory.remember {
+		tools[rememberTool] = (&noter{m: m, p: p, to: e.Destination(), msgs: a.msgs}).tool()
+	}
 
 	// The reply is at most two messages, each a stream of its own: "reply",
 	// and "reply-2" for what follows words said before tools. The second is

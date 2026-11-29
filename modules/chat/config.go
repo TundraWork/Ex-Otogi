@@ -113,6 +113,7 @@ type MemoryConfig struct {
 	Thinking string              `json:"thinking,omitempty" enum:"minimal,low,medium,high" format:"llm-thinking" doc:"How much that model thinks; unset is minimal."`
 	Batch    int                 `json:"batch,omitempty" minimum:"20" default:"100" doc:"How many messages out of the agent's sight are taken into its memory at once. Messages about to be pruned are taken however few."`
 	Recall   *MemoryRecallConfig `json:"recall,omitempty" doc:"Before each reply, ask the decision service which of the agent's memories bear on it: those about the people in the chat it sees, and those about the chat itself, up to 60. Up to 3 past the threshold end its turn, in that request alone. Needs the decision module."`
+	Remember bool                `json:"remember,omitempty" doc:"Give the agent remember, to note something at once when someone asks it to remember it or corrects what it remembered, rather than when its batch is taken. The entry says who asked, and is about them; it fades like any other. On Eku's chats, DeepSeek called it for 24 of 24 lines asking it to remember something, and for none of 663 that did not."`
 }
 
 // MemoryRecallConfig has memories that bear on a reply brought to it.
@@ -133,6 +134,7 @@ type memoryOf struct {
 	model, thinking string
 	batch           int
 	recall          float64 // how sure a memory must be judged to bear on a reply to be brought to it; 0 brings none
+	remember        bool    // whether the agent has the remember tool
 }
 
 // MediaConfig has an agent read the media module's descriptions.
@@ -492,6 +494,7 @@ func (c *Config) profiles(providers func(string) (llm.Provider, error)) ([]*prof
 			if mc.Recall != nil {
 				mem.recall = cmp.Or(mc.Recall.Threshold, defaultMemoryRecall)
 			}
+			mem.remember = mc.Remember
 			p.memory = mem
 		}
 		out = append(out, p)
