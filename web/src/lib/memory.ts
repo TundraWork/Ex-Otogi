@@ -49,6 +49,13 @@ export function abouts(entries: Memory[]): About[] {
   return chat > 0 ? [...out, { value: aboutChat, label: "The chat itself", count: chat }] : out;
 }
 
+/** aboutInEffect is the filter by person that applies: about, unless it
+ * is someone none of choices is, as when their last entry was deleted or
+ * moved to someone else, and then anyone. */
+export function aboutInEffect(about: string, choices: About[]): string {
+  return about === anyone || choices.some((c) => c.value === about) ? about : anyone;
+}
+
 /** shown are the entries a filter leaves, in order: text matches an entry's
  * text or the names of who it is about, now or as noted; about is anyone,
  * aboutChat, or an actor. Newest puts those noted last first; fading, those
@@ -100,7 +107,8 @@ export function forgets(m: Memory, now: number): string | undefined {
 }
 
 /** sourceLabel says how m was first written, naming who added it, or who
- * asked, each platform:actor by names, the chat's people_seen by actor. */
+ * asked, each platform:actor by names, the chat's people_seen by actor,
+ * then by the name m noted them by, then by their ID. */
 export function sourceLabel(m: Memory, names: Record<string, string>): string {
   switch (m.source) {
     case "panel":
@@ -111,7 +119,7 @@ export function sourceLabel(m: Memory, names: Record<string, string>): string {
       }
       const who = m.added_by.split(", ").map((id) => {
         const actor = id.slice(id.indexOf(":") + 1);
-        return names[actor] || actor;
+        return names[actor] || m.people.find((p) => p.actor === actor)?.name || actor;
       });
       return `Asked by ${who.join(", ")}`;
     }

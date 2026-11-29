@@ -3,6 +3,7 @@ import { test } from "node:test";
 // Node runs this file as it is, so the import names the file.
 import {
   aboutChat,
+  aboutInEffect,
   abouts,
   anyone,
   classLabel,
@@ -104,6 +105,18 @@ test("an entry's source names who added it, or who asked, by the chat's names", 
     sourceLabel(memory(1, { source: "remember", added_by: "qq:user:A, qq:user:Z" }), names),
     "Asked by Alicia, user:Z",
   );
+  assert.equal(
+    sourceLabel(
+      memory(1, {
+        source: "remember",
+        added_by: "qq:user:A, qq:user:Z",
+        people: [{ actor: "user:Z", name: "Zed", noted: "Zed" }],
+      }),
+      names,
+    ),
+    "Asked by Alicia, Zed",
+    "one not seen lately is named as the entry noted them",
+  );
   assert.equal(sourceLabel(memory(1, { source: "panel", added_by: "mihari" }), names), "Added by mihari");
 });
 
@@ -118,4 +131,12 @@ test("classes are named for the panel, unknown ones as they are", () => {
   assert.equal(classLabel("group"), "Chat custom");
   assert.equal(classLabel("event"), "Event");
   assert.equal(classLabel("hobby"), "hobby");
+});
+
+test("a filter by someone with no entries left is anyone's", () => {
+  const choices = abouts([memory(1, { people: [{ actor: "user:A", name: "Alice", noted: "Alice" }] })]);
+  assert.equal(aboutInEffect("user:A", choices), "user:A");
+  assert.equal(aboutInEffect("user:B", choices), anyone);
+  assert.equal(aboutInEffect(aboutChat, choices), anyone, "no entry is about the chat itself");
+  assert.equal(aboutInEffect(anyone, choices), anyone);
 });

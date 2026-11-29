@@ -84,8 +84,12 @@ function ChatPage() {
   const navigate = useNavigate({ from: Route.fullPath });
   const { data: chat } = useSuspenseQuery(chatQuery(id));
   // The switch shows once an agent has a book of the chat, in use or not,
-  // or when the address asks for the memory, so its notices show too.
-  const memory = useQuery(memoryQuery(id));
+  // or when the address asks for the memory, so its notices show too. The
+  // books are asked for only while the chat module runs: a failed query
+  // shows a toast, and a stopped module has none to give.
+  const { data: modules } = useQuery(modulesQuery);
+  const running = modules?.find((m) => m.id === "chat")?.running ?? false;
+  const memory = useQuery({ ...memoryQuery(id), enabled: running });
   const switchable = view === "memory" || (memory.data?.books.length ?? 0) > 0;
   const p = platformMeta(chat.platform);
   return (
@@ -116,7 +120,8 @@ function ChatPage() {
               value={view === "memory" ? "memory" : "messages"}
               onChange={(v) =>
                 void navigate({
-                  search: (s) => ({ ...s, view: v === "memory" ? "memory" : undefined }),
+                  search: (s) =>
+                    v === "memory" ? { ...s, view: "memory" } : { ...s, view: undefined, agent: undefined },
                   replace: true,
                 })
               }

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { format } from "date-fns";
 import { Check, Ellipsis, Pencil, Plus, ScrollText, Settings2, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { ApiError, type Schemas } from "@/api/client";
 import { LoadError } from "@/components/load-error";
 import { Notice } from "@/components/notice";
@@ -25,6 +25,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { toastManager } from "@/components/ui/toast";
 import {
+  aboutInEffect,
   abouts,
   anyone,
   classLabel,
@@ -40,6 +41,7 @@ import {
 } from "@/lib/memory";
 import { cn } from "@/lib/utils";
 import { addMemory, editMemory, memoryQuery, removeMemory } from "@/queries/memory";
+import { modulesQuery } from "@/queries/modules";
 
 type Chat = Schemas["ChatOutputBody"];
 
@@ -47,30 +49,44 @@ type Chat = Schemas["ChatOutputBody"];
  * lets the operator add their own entries and edit or delete any. agent
  * names the book shown, as agent@account; onAgent picks another. */
 export function MemoryView({ chat, agent, onAgent }: { chat: Chat; agent?: string; onAgent: (agent: string) => void }) {
-  const memory = useQuery(memoryQuery(chat.id));
+  const modules = useQuery(modulesQuery);
+  const running = modules.data?.find((m) => m.id === "chat")?.running;
+  const memory = useQuery({ ...memoryQuery(chat.id), enabled: running === true });
   const names: Record<string, string> = {};
   for (const p of chat.people_seen) {
     if (p.name) names[p.actor] = p.name;
   }
-  if (memory.error && !memory.data) {
-    if (memory.error instanceof ApiError && memory.error.status === 503) {
-      return (
-        <Frame>
-          <Notice tone="warning" title="The chat module isn't running, so its memory can't be shown">
-            <p className="mt-0.5">
-              Turn it on on the{" "}
-              <Link to="/modules/$module" params={{ module: "chat" }} className="underline underline-offset-3">
-                chat module's page
-              </Link>
-              .
-            </p>
-          </Notice>
-        </Frame>
-      );
-    }
+  if (modules.error && !modules.data) {
+    return (
+      <Frame>
+        <LoadError what="the modules" error={modules.error} retry={() => void modules.refetch()} />
+      </Frame>
+    );
+  }
+  // Stopped, as the modules say, or as the memory answers when it stopped
+  // since they were read.
+  const stopped =
+    (modules.data && !running) ||
+    (memory.error && !memory.data && memory.error instanceof ApiError && memory.error.status === 503);
+  if (memory.error && !memory.data && !stopped) {
     return (
       <Frame>
         <LoadError what="the memory" error={memory.error} retry={() => void memory.refetch()} />
+      </Frame>
+    );
+  }
+  if (stopped) {
+    return (
+      <Frame>
+        <Notice tone="warning" title="The chat module isn't running, so its memory can't be shown">
+          <p className="mt-0.5">
+            Turn it on on the{" "}
+            <Link to="/modules/$module" params={{ module: "chat" }} className="underline underline-offset-3">
+              chat module's page
+            </Link>
+            .
+          </p>
+        </Notice>
       </Frame>
     );
   }
@@ -156,8 +172,9 @@ function Book({ chat, book, names }: { chat: Chat; book: MemoryBook; names: Reco
   const [sort, setSort] = useState<MemorySort>("newest");
   const [adding, setAdding] = useState(false);
   const choices = abouts(book.entries);
-  const entries = shown(book.entries, { text, about, sort });
-  const filtered = text.trim() !== "" || about !== anyone;
+  const inEffect = aboutInEffect(about, choices);
+  const entries = shown(book.entries, { text, about: inEffect, sort });
+  const filtered = text.trim() !== "" || inEffect !== anyone;
   const now = Date.now();
   return (
     <section aria-label={`${book.title}'s memory`}>
@@ -186,7 +203,7 @@ function Book({ chat, book, names }: { chat: Chat; book: MemoryBook; names: Reco
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
-        <Select value={about} onValueChange={(v) => v !== null && setAbout(v)}>
+        <Select value={inEffect} onValueChange={(v) => v !== null && setAbout(v)}>
           <SelectTrigger size="sm" className="w-auto min-w-32" aria-label="Who entries are about">
             <SelectValue>
               {(v: string) =>
@@ -373,7 +390,7 @@ function Fading({
   className?: string;
 }) {
   if (kept) {
-    return <span className={cn("text-muted-foreground text-xs", className)}>Kept</span>;
+    return <span className={cn("block text-muted-foreground text-xs", className)}>Kept</span>;
   }
   return (
     <span
@@ -417,17 +434,28 @@ function PeoplePicker({
   onChange: (value: Record<string, string>) => void;
 }) {
   const [filter, setFilter] = useState("");
-  const seen = chat.people_seen.filter((p) => p.name);
+  const label = useId();
+  // Everyone seen, by ID when the directory knows no name, and first anyone
+  // picked who isn't among them, as one of the operator's entries may be
+  // about someone not seen lately, so they show and can be unpicked. A
+  // name is what is sent; the module names one sent without by their ID.
+  const seen = chat.people_seen.map((p) => ({ actor: p.actor, name: p.name ?? "" }));
+  const everyone = [
+    ...Object.keys(value)
+      .filter((a) => !seen.some((p) => p.actor === a))
+      .map((a) => ({ actor: a, name: value[a] ?? "" })),
+    ...seen,
+  ];
   const f = filter.trim().toLowerCase();
-  const offered = seen.filter(
-    (p) => value[p.actor] !== undefined || f === "" || (p.name ?? "").toLowerCase().includes(f),
+  const offered = everyone.filter(
+    (p) => value[p.actor] !== undefined || f === "" || (p.name || p.actor).toLowerCase().includes(f),
   );
   return (
     <div className="flex flex-col gap-1.5">
-      <span id="memory-about" className="font-medium text-sm">
+      <span id={label} className="font-medium text-sm">
         About
       </span>
-      {seen.length > 12 && (
+      {everyone.length > 12 && (
         <SearchInput
           size="sm"
           placeholder="Find someone"
@@ -437,14 +465,14 @@ function PeoplePicker({
         />
       )}
       <ToggleGroup
-        aria-labelledby="memory-about"
+        aria-labelledby={label}
         multiple
         className="flex max-h-36 flex-wrap gap-1 overflow-y-auto"
         value={Object.keys(value)}
         onValueChange={(actors) => {
           const next: Record<string, string> = {};
           for (const a of actors) {
-            next[a] = value[a] ?? seen.find((p) => p.actor === a)?.name ?? a;
+            next[a] = value[a] ?? everyone.find((p) => p.actor === a)?.name ?? "";
           }
           onChange(next);
         }}
@@ -456,7 +484,7 @@ function PeoplePicker({
             className={cn(chip, "border border-input data-pressed:border-foreground/30")}
           >
             {value[p.actor] !== undefined && <Check className="size-3.5" aria-hidden="true" />}
-            {p.name}
+            {p.name || <span className="font-mono text-xs">{p.actor}</span>}
           </Toggle>
         ))}
       </ToggleGroup>
@@ -486,6 +514,8 @@ function AddDialog({
   const [touched, setTouched] = useState(false);
   const problem = textProblem(text);
   const add = useMutation({
+    // Its error shows where it happened, so not again as a toast.
+    meta: { quiet: true },
     mutationFn: () => addMemory(chat.id, book.agent, text, people),
     onSuccess: () => {
       toastManager.add({ type: "success", title: `Added to ${book.title}'s memory` });
@@ -586,6 +616,8 @@ function EditForm({
   );
   const problem = textProblem(text);
   const save = useMutation({
+    // Its error shows where it happened, so not again as a toast.
+    meta: { quiet: true },
     mutationFn: () => editMemory(chat.id, book.agent, m.id, text, operators ? people : undefined),
     onSuccess: () => {
       toastManager.add({ type: "success", title: "Entry saved" });
@@ -649,6 +681,8 @@ function RemoveDialog({
 }) {
   const queryClient = useQueryClient();
   const remove = useMutation({
+    // Its error shows where it happened, so not again as a toast.
+    meta: { quiet: true },
     mutationFn: () => removeMemory(chat.id, book.agent, m.id),
     onSuccess: () => {
       toastManager.add({ type: "success", title: "Entry deleted" });
