@@ -337,7 +337,19 @@ func (m *Module) consolidate(ctx context.Context, b memoryBatch) (memoryOutcome,
 		}
 	}
 	t := newTagger()
-	parts := []string{memoryNowHeader + "\n" + bookText(book)}
+	held := memoryNowHeader + "\n" + bookText(book)
+	// The batch names people as they are called now; the memory, as they
+	// were when noted.
+	if len(book) > 0 {
+		_, renamed, err := m.namesNow(ctx, b.to, book)
+		if err != nil {
+			return memoryDone, err
+		}
+		if s := renamedText(renamed); s != "" {
+			held += "\n" + s
+		}
+	}
+	parts := []string{held}
 	for _, s := range []struct {
 		header string
 		lines  []line
@@ -363,10 +375,7 @@ func (m *Module) consolidate(ctx context.Context, b memoryBatch) (memoryOutcome,
 		payload["unrecognized"] = bad
 	}
 	if resp.Finish == llm.FinishBlocked || len(ops) == 0 && !none {
-		payload["failure"] = "unusable"
-		if resp.Finish == llm.FinishBlocked {
-			payload["blocked"] = resp.Reason
-		}
+		unusable(payload, resp)
 		k := b.mark
 		k.Unusable++
 		if k.Unusable < memorySkipAfter {
@@ -399,6 +408,15 @@ func (m *Module) consolidate(ctx context.Context, b memoryBatch) (memoryOutcome,
 	return memoryDone, nil
 }
 
+// unusable records in payload a memory model's answer that could not be
+// used: what it said, how it finished, and why, when it says.
+func unusable(payload map[string]any, resp llm.Response) {
+	payload["failure"], payload["answer"], payload["finish"] = "unusable", resp.Markdown, resp.Finish
+	if resp.Reason != "" {
+		payload["reason"] = resp.Reason
+	}
+}
+
 func (m *Module) recordMemory(ctx context.Context, to otogi.Destination, outcome string, started time.Time, payload map[string]any) {
 	m.host.Record(ctx, otogi.Record{Kind: "chat.memory", Platform: to.Platform, Account: to.Account, Conversation: to.Conversation, Outcome: outcome, Duration: m.now().Sub(started), Payload: payload})
 }
@@ -427,7 +445,9 @@ func (m *Module) memoryLines(ctx context.Context, p *profile, to otogi.Destinati
 		if err != nil {
 			return "", err
 		}
-		if !l.Outgoing && t != nil {
+		// A sender the platform gives no ID, such as an anonymous admin,
+		// gets no tag: an entry can't be about them.
+		if !l.Outgoing && l.ActorID != "" && t != nil {
 			who += " (" + t.tag(l.ActorID, who) + ")"
 		}
 		out = append(out, fmt.Sprintf("[%s] %s: %s", l.At.In(time.Local).Format("01-02 15:04"), who, m.lineText(ctx, to, shown, p.Media != nil)))
@@ -510,7 +530,9 @@ func parseOp(l string) (op memoryOp, why string) {
 			if len(f) < 2 || f[0] != 'p' || strings.Trim(f[1:], "0123456789") != "" {
 				return op, notAChange
 			}
-			op.tags = append(op.tags, f)
+			if !slices.Contains(op.tags, f) {
+				op.tags = append(op.tags, f)
+			}
 		}
 		name, text, ok := strings.Cut(text, "|")
 		if op.text = strings.Join(strings.Fields(text), " "); !ok || op.text == "" {
@@ -540,6 +562,10 @@ func parseOp(l string) (op memoryOp, why string) {
 		}
 		if !ok {
 			return op, notAChange
+		}
+		// Merged twice, an entry would be read again once gone.
+		if len(slices.Compact(slices.Sorted(slices.Values(op.ids)))) < len(op.ids) {
+			return op, "an entry named twice"
 		}
 		return op, ""
 	}
@@ -590,7 +616,7 @@ func applyMemory(book []memoryEntry, ops []memoryOp, t *tagger, now time.Time) (
 				names = append(names, t.names[id])
 			}
 			added = append(added, memoryEntry{Text: op.text, People: people, Class: op.class.name, HalfLife: op.class.days, Reviewed: now, Created: now, Updated: now})
-			r.added = append(r.added, map[string]any{"text": op.text, "people": names, "class": op.class.name})
+			r.added = append(r.added, map[string]any{"text": op.text, "people": names, "class": op.class.name, "half_life": op.class.days})
 		case '~':
 			// Rewritten: someone brought it up again.
 			e := byID[op.ids[0]]

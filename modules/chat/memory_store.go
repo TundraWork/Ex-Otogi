@@ -246,6 +246,9 @@ func (s *store) keepMemory(ctx context.Context, profile string, to otogi.Destina
 // have rewritten or merged them after they were read, and changes only
 // those two columns. An entry forgotten or merged away since is skipped.
 func (s *store) reviewMemory(ctx context.Context, ids []int64, t time.Time, boost float64) error {
+	if len(ids) == 0 {
+		return nil
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("chat store: %w", err)

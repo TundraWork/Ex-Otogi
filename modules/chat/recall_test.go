@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -260,8 +261,42 @@ func TestRecallTellsOfNamesThatChanged(t *testing.T) {
 	if strings.Contains(got, "Gina") {
 		t.Errorf("more than %d entries recalled: %q", recallMost, got)
 	}
-	if !strings.HasSuffix(got, "\nNames noted then that differ now: Alice is now Alicia; Bob is now Captain (Bob); Hank is now Henry.") {
+	renamed := "Names noted then that differ now: Alice is now Alicia; Bob is now Captain (Bob); Hank is now Henry."
+	if !strings.HasSuffix(got, "\n"+renamed) {
 		t.Fatalf("recalled %q", got)
+	}
+	// The memory model, which the agent asks by the names people have now,
+	// is told too.
+	if req := lastUserText(h.llm["mem"].requests[0]); !strings.HasSuffix(req, "\n"+renamed) {
+		t.Fatalf("the recall request leaves out the names that changed:\n%s", req)
+	}
+}
+
+// Someone with no message left in the chat and not on the people list is
+// named as they were noted last, with the operator mark only if an operator
+// now; a mark noted then is not shown again, nor in what they are now
+// called.
+func TestRecallNamesAsTheyStandNow(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, rememberer())
+	h.m.operators = func() []string { return []string{"telegram:user:Eve"} }
+	h.noted(chat1, "Bob ran the bot", map[string]string{"user:Bob": "Bob " + operatorMark}, noteDay)
+	h.noted(chat1, "Eve joined", map[string]string{"user:Eve": "Eve"}, noteDay)
+	h.noted(chat1, "Carl sails", map[string]string{"user:Carl": "Carl"}, noteDay)
+	h.noted(chat1, "Karl, once Carl, still sails", map[string]string{"user:Carl": "Karl"}, noteDay)
+	h.noted(chat1, "Dan ran the bot too", map[string]string{"user:Dan": "Dan " + operatorMark}, noteDay)
+	h.mustHandle(h.message("Dan", "hi", func(e *otogi.Event) { e.Actor.Name = "Daniel" }))
+	for range 20 {
+		names, renamed, err := h.m.namesNow(context.Background(), chat1, h.book(chat1))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := []string{"Bob", "Daniel", "Eve " + operatorMark, "Karl"}; !slices.Equal(names, want) {
+			t.Fatalf("names %q, want %q", names, want)
+		}
+		if want := []string{"Dan is now Daniel"}; !slices.Equal(renamed, want) {
+			t.Fatalf("renamed %q, want %q", renamed, want)
+		}
 	}
 }
 

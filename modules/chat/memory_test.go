@@ -240,6 +240,59 @@ func TestMemoryOperations(t *testing.T) {
 	if recs := h.memoryRecords(); recs[2].Outcome != "ok" {
 		t.Errorf("none recorded as %s", recs[2].Outcome)
 	}
+	if added := fmt.Sprint(payloadOf(h.memoryRecords()[0])["added"]); !strings.Contains(added, "class:person half_life:90") {
+		t.Errorf("an added entry's record leaves out its half-life: %s", added)
+	}
+}
+
+// A merge naming an entry twice is not taken, so no entry is read once
+// merged away; a person tagged twice in a new entry is about them once.
+func TestMemoryMergeNamesEachEntryOnce(t *testing.T) {
+	h := newMemoryHarness(t, MemoryConfig{Provider: "mem", Model: "mm", Batch: 20}, 0,
+		"+ p1 p1 | person | Alice drinks tea\n+ p1 | person | Alice likes green tea",
+		"= 1 2 2 | Alice drinks green tea\n= 1 1 | Alice drinks tea")
+	h.chatter("Alice", "a", 20)
+	h.remember()
+	before := h.book(chat1)
+	if added := fmt.Sprint(payloadOf(h.memoryRecords()[0])["added"]); !strings.Contains(added, "people:[Alice] text:Alice drinks tea") {
+		t.Errorf("record %s", added)
+	}
+	h.chatter("Alice", "b", 20)
+	h.remember()
+	if after := h.book(chat1); len(after) != 2 || !after[0].Created.Equal(before[0].Created) || after[0].Text != "Alice drinks tea" {
+		t.Fatalf("book %+v", after)
+	}
+	if got := fmt.Sprint(payloadOf(h.memoryRecords()[1])["unrecognized"]); strings.Count(got, "an entry named twice") != 2 {
+		t.Fatalf("unrecognized %s", got)
+	}
+}
+
+// Someone whose name now differs from the one noted is told of in a batch's
+// request, which names them as they are called now.
+func TestMemoryRequestTellsOfNamesThatChanged(t *testing.T) {
+	h := newMemoryHarness(t, MemoryConfig{Provider: "mem", Model: "mm", Batch: 20}, 0, "none")
+	h.m.operators = func() []string { return []string{"telegram:user:Alice"} }
+	if err := h.m.store.keepMemory(context.Background(), "otogi", chat1, []memoryChange{{entry: memoryEntry{Text: "Alice drinks tea", People: map[string]string{"user:Alice": "Alice " + operatorMark}, Class: "person", HalfLife: 90, Reviewed: noteDay, Created: noteDay, Updated: noteDay}}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	h.chatter("Alice", "a", 20, func(e *otogi.Event) { e.Actor.Name = "Alicia" })
+	h.remember()
+	if got := section(h.llm["mem"].requests[0], memoryNowHeader); !strings.Contains(got, "\nNames noted then that differ now: Alice is now Alicia "+operatorMark+".") {
+		t.Fatalf("the book's section:\n%s", got)
+	}
+}
+
+// A message whose sender the platform gives no ID, as an anonymous admin's,
+// is shown with no tag: an entry can't be about them.
+func TestMemoryTagsNoSenderWithoutID(t *testing.T) {
+	h := newMemoryHarness(t, MemoryConfig{Provider: "mem", Model: "mm", Batch: 20}, 0, "none")
+	h.chatter("Alice", "a", 19)
+	h.mustHandle(h.message("Admins", "anonymous", func(e *otogi.Event) { e.Actor.ID = "" }))
+	h.remember()
+	batch := section(h.llm["mem"].requests[0], memoryBatchHeader)
+	if !strings.Contains(batch, "Alice (p1): a1") || !strings.Contains(batch, ": anonymous") || strings.Contains(batch, "(p2)") {
+		t.Fatalf("batch:\n%s", batch)
+	}
 }
 
 func TestMemoryRetriesWhenTheRequestFails(t *testing.T) {
@@ -293,6 +346,13 @@ func TestMemorySkipsABatchAnsweredUnusablyThreeTimes(t *testing.T) {
 	recs := h.memoryRecords()
 	if recs[0].Outcome != "error" || payloadOf(recs[0])["failure"] != "unusable" || recs[2].Outcome != "degraded" || payloadOf(recs[2])["skipped"] != true || recs[3].Outcome != "ok" {
 		t.Fatalf("records %+v", recs)
+	}
+	// What the model said, and how it finished, is kept.
+	if p := payloadOf(recs[0]); p["answer"] != "nonsense" || p["finish"] != llm.FinishStop {
+		t.Errorf("record %+v", p)
+	}
+	if p := payloadOf(recs[2]); p["finish"] != llm.FinishBlocked || p["reason"] != "SAFETY" {
+		t.Errorf("record %+v", p)
 	}
 }
 

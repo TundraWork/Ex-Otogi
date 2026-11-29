@@ -55,10 +55,11 @@ var errNotRecalled = errors.New("you could not recall it this time; reply withou
 
 // recaller is recall_memory in one reply.
 type recaller struct {
-	m     *Module
-	p     *profile
-	to    otogi.Destination
-	names []string // whom the memory has entries about, as they are called now
+	m       *Module
+	p       *profile
+	to      otogi.Destination
+	names   []string // whom the memory has entries about, as they are called now
+	renamed []string // of those, "noted is now name" where the name differs
 }
 
 // recallerFor is p's recall_memory in the chat to; nil when it remembers
@@ -68,11 +69,11 @@ func (m *Module) recallerFor(ctx context.Context, p *profile, to otogi.Destinati
 	if err != nil || len(book) == 0 {
 		return nil, err
 	}
-	names, _, err := m.namesNow(ctx, to, book)
+	names, renamed, err := m.namesNow(ctx, to, book)
 	if err != nil {
 		return nil, err
 	}
-	return &recaller{m: m, p: p, to: to, names: names}, nil
+	return &recaller{m: m, p: p, to: to, names: names, renamed: renamed}, nil
 }
 
 // note ends the agent's turn, saying whom its memory has notes about. In
@@ -108,8 +109,6 @@ func (r *recaller) tool() llm.Tool {
 		if strings.TrimSpace(in.What) == "" {
 			return nil, errors.New("say what you want to recall")
 		}
-		ctx, cancel := context.WithTimeout(ctx, recallTimeout)
-		defer cancel()
 		text, err := r.recall(ctx, in.What)
 		if err != nil {
 			return nil, err
@@ -127,6 +126,7 @@ func (r *recaller) recall(ctx context.Context, what string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	payload := map[string]any{"profile": p.Name, "action": "recall", "what": what, "model": p.memory.model, "entries": len(book)}
 	recent, err := m.store.newest(ctx, to, recallRecent)
 	if err != nil {
 		return "", err
@@ -135,13 +135,21 @@ func (r *recaller) recall(ctx context.Context, what string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	entries := make([]string, 0, len(book))
+	entries := make([]string, 0, len(book)+1)
 	for _, e := range book {
 		entries = append(entries, fmt.Sprintf("%d. [%s] %s", e.ID, e.Created.In(time.Local).Format("2006-01-02"), e.Text))
 	}
+	// The agent asks by the names people have now; the memory, by those
+	// they had when noted.
+	if s := renamedText(r.renamed); s != "" {
+		entries = append(entries, s)
+	}
 	content := fmt.Sprintf("What %s wants to recall: %s\n\n%s\n%s\n\n%s\n%s", p.title(), what, recallChatHeader, chat, recallBookHeader, strings.Join(entries, "\n"))
-	payload := map[string]any{"profile": p.Name, "action": "recall", "what": what, "model": p.memory.model, "entries": len(book)}
-	resp, err := p.memory.provider.Generate(ctx, m.memoryRequest(p, recallRules, content), nil)
+	// Only the request is bounded: what follows is the database, and the
+	// record is kept however long it took.
+	gen, cancel := context.WithTimeout(ctx, recallTimeout)
+	resp, err := p.memory.provider.Generate(gen, m.memoryRequest(p, recallRules, content), nil)
+	cancel()
 	if err != nil {
 		payload["failure"], payload["error"] = "request", err.Error()
 		m.recordMemory(ctx, to, "error", started, payload)
@@ -157,10 +165,7 @@ func (r *recaller) recall(ctx context.Context, what string) (string, error) {
 		}
 	}
 	if resp.Finish == llm.FinishBlocked || len(picked) == 0 && !none {
-		payload["failure"], payload["answer"] = "unusable", resp.Markdown
-		if resp.Finish == llm.FinishBlocked {
-			payload["blocked"] = resp.Reason
-		}
+		unusable(payload, resp)
 		m.recordMemory(ctx, to, "error", started, payload)
 		return "", errNotRecalled
 	}
@@ -170,17 +175,22 @@ func (r *recaller) recall(ctx context.Context, what string) (string, error) {
 		pickedIDs = append(pickedIDs, e.ID)
 		gave = append(gave, map[string]any{"id": e.ID, "text": e.Text})
 	}
-	// Only the review is written: a batch running meanwhile may have
-	// rewritten or merged what was read before the request.
-	if err := m.store.reviewMemory(ctx, pickedIDs, started, memoryRecallBoost); err != nil {
-		return "", err
-	}
 	payload["picked"] = gave
-	m.recordMemory(ctx, to, "ok", started, payload)
-	if len(picked) == 0 {
-		return recallNothing, nil
+	text := recallNothing
+	if len(picked) > 0 {
+		if text, err = m.remembered(ctx, to, picked); err != nil {
+			return "", err
+		}
 	}
-	return m.remembered(ctx, to, picked)
+	// Only the review is written: a batch running meanwhile may have
+	// rewritten or merged what was read before the request. Not kept
+	// longer, what was recalled is still given.
+	outcome := "ok"
+	if err := m.store.reviewMemory(ctx, pickedIDs, m.now(), memoryRecallBoost); err != nil {
+		outcome, payload["review_error"] = "degraded", err.Error()
+	}
+	m.recordMemory(ctx, to, outcome, started, payload)
+	return text, nil
 }
 
 var recallID = regexp.MustCompile(`^#?(\d+)\.?$`)
@@ -218,23 +228,38 @@ func (m *Module) remembered(ctx context.Context, to otogi.Destination, entries [
 		return "", err
 	}
 	text := rememberedHeader + "\n" + strings.Join(lines, "\n")
-	if len(renamed) > 0 {
-		text += "\nNames noted then that differ now: " + strings.Join(renamed, "; ") + "."
+	if s := renamedText(renamed); s != "" {
+		text += "\n" + s
 	}
 	return text, nil
+}
+
+// renamedText tells of the names that differ now from the ones noted, as
+// namesNow gives them; "" when none does.
+func renamedText(renamed []string) string {
+	if len(renamed) == 0 {
+		return ""
+	}
+	return "Names noted then that differ now: " + strings.Join(renamed, "; ") + "."
 }
 
 // namesNow is whom entries are about, as they are called now, and, for
 // those whose name now differs from the one noted, "noted is now name":
 // their name in the people list, or the one they last sent a message there
-// under. Names are without the group's marks, which the prompt explains
-// only for turns that show them.
+// under; with neither, the name noted last. Names are without the group's
+// marks, which the prompt explains only for turns that show them, and with
+// the operator mark only for an operator now.
 func (m *Module) namesNow(ctx context.Context, to otogi.Destination, entries []memoryEntry) (names, renamed []string, err error) {
 	noted := map[[2]string]bool{} // actor and a name noted for them
+	last := map[string]string{}   // actor → the name noted last, in entries' order
 	var actors []string
 	for _, e := range entries {
 		for id, name := range e.People {
-			if name != "" && !noted[[2]string{id, name}] {
+			if name == "" {
+				continue
+			}
+			last[id] = name
+			if !noted[[2]string{id, name}] {
 				noted[[2]string{id, name}] = true
 				actors = append(actors, id)
 			}
@@ -248,29 +273,36 @@ func (m *Module) namesNow(ctx context.Context, to otogi.Destination, entries []m
 	}
 	// A standing is no new name: an entry noted before someone became an
 	// operator, the group's owner or an admin, or stopped being one, names
-	// them still.
+	// them still. The operator mark, a standing, is as they stand now.
 	noRole := strings.NewReplacer(" "+ownerMark, "", " "+adminMark, "").Replace
 	bare := func(name string) string { return noRole(strings.TrimSuffix(name, " "+operatorMark)) }
+	unknown := func(actor string) bool { // nothing says what they are called now
+		_, seen := shown[actor]
+		who, ok := m.known(to.Platform, actor)
+		return !seen && (!ok || who.name == "")
+	}
 	current := map[string]string{} // actor → name now
+	for _, a := range actors {
+		if unknown(a) {
+			current[a] = m.nameOf(to.Platform, a, bare(last[a]), "")
+		} else {
+			current[a] = m.nameOf(to.Platform, a, shown[a], "")
+		}
+	}
 	for k := range noted {
-		s, seen := shown[k[0]]
-		if who, ok := m.known(to.Platform, k[0]); !seen && (!ok || who.name == "") {
-			if current[k[0]] == "" {
-				current[k[0]] = noRole(k[1]) // nothing says what they are called now
-			}
+		if unknown(k[0]) {
 			continue
 		}
-		now := m.nameOf(to.Platform, k[0], s, "")
-		current[k[0]] = now
+		now := current[k[0]]
 		if bare(now) == bare(k[1]) {
 			continue
 		}
 		// With no message left in the chat, only the list's half of the name
 		// is known now: "Captain (Bob)" noted is no other name than "Captain".
-		if old := bare(k[1]); !seen && strings.HasPrefix(old, bare(now)+" (") && strings.HasSuffix(old, ")") {
+		if _, seen := shown[k[0]]; !seen && strings.HasPrefix(bare(k[1]), bare(now)+" (") && strings.HasSuffix(bare(k[1]), ")") {
 			continue
 		}
-		renamed = append(renamed, noRole(k[1])+" is now "+now)
+		renamed = append(renamed, bare(k[1])+" is now "+now)
 	}
 	for _, a := range actors {
 		names = append(names, current[a])
