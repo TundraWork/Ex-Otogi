@@ -4,8 +4,9 @@ package chat
 // recall_memory: it says what it wants to recall, and the memory model,
 // reading the whole book with the recent chat, picks the entries that help,
 // or none. Of the memory, a reply's prompt has only a note ending the turn
-// that names whom it has notes about, so what has nothing to do with the
-// chat does not come up.
+// that names whom it has notes about, and, with memory.recall, the entries
+// judged to bear on the reply (brought.go), so what has nothing to do with
+// the chat does not come up.
 
 import (
 	"context"
@@ -178,7 +179,7 @@ func (r *recaller) recall(ctx context.Context, what string) (string, error) {
 	payload["picked"] = gave
 	text := recallNothing
 	if len(picked) > 0 {
-		if text, err = m.remembered(ctx, to, picked); err != nil {
+		if text, err = m.remembered(ctx, to, rememberedHeader, picked); err != nil {
 			return "", err
 		}
 	}
@@ -213,10 +214,10 @@ func parseRecall(answer string) (ids []int64, none bool) {
 	return ids, none
 }
 
-// remembered is entries as the agent is told them, each with the date it
-// was noted, ending with the people whose name now differs from the one
-// noted with an entry about them.
-func (m *Module) remembered(ctx context.Context, to otogi.Destination, entries []memoryEntry) (string, error) {
+// remembered is entries as the agent is told them, under header, each with
+// the date it was noted, ending with the people whose name now differs from
+// the one noted with an entry about them.
+func (m *Module) remembered(ctx context.Context, to otogi.Destination, header string, entries []memoryEntry) (string, error) {
 	lines := make([]string, 0, len(entries))
 	for _, e := range entries {
 		// The memory is the model's words on what people wrote, which may
@@ -227,7 +228,7 @@ func (m *Module) remembered(ctx context.Context, to otogi.Destination, entries [
 	if err != nil {
 		return "", err
 	}
-	text := rememberedHeader + "\n" + strings.Join(lines, "\n")
+	text := header + "\n" + strings.Join(lines, "\n")
 	if s := renamedText(renamed); s != "" {
 		text += "\n" + s
 	}

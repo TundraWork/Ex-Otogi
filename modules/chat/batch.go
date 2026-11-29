@@ -523,14 +523,14 @@ func (m *Module) answerBatch(ctx context.Context, inv otogi.Invocation, p *profi
 	slices.SortStableFunc(entries, func(a, b entry) int { return a.at.Compare(b.at) })
 	info := &batchInfo{waited: waited}
 	during := func(en entry) bool { return previous.during(en.at) }
-	var lookup *briefed
+	var told *briefing
 	if slices.ContainsFunc(entries, during) {
-		covered, l, err := m.brief(ctx, p, entries, previous.text, during)
+		b, err := m.brief(ctx, p, entries, previous.text, during)
 		if err != nil {
 			return "", err
 		}
-		lookup = l
-		if covered {
+		told = &b
+		if b.covered {
 			for _, en := range entries {
 				if during(en) {
 					info.covered = append(info.covered, string(en.e.SourceID))
@@ -549,7 +549,7 @@ func (m *Module) answerBatch(ctx context.Context, inv otogi.Invocation, p *profi
 	}
 	until := entries[len(entries)-1].at.Add(time.Duration(m.cfg.DescribeWait.Reply))
 	a := askOf(p, entries, info)
-	a.lookup = lookup
+	a.brief = told
 	return m.respond(ctx, inv, a, until)
 }
 
@@ -586,6 +586,8 @@ type (
 		Batch   []string     `json:"batch"`
 		Reply   *briefReply  `json:"reply,omitempty"`
 		Draft   *briefReply  `json:"draft,omitempty"`
+		// Memories are the agent's memories asked about, by question ID.
+		Memories map[string]string `json:"memories,omitempty"`
 	}
 	briefReply struct {
 		Text   string   `json:"text"`
@@ -604,12 +606,20 @@ type briefed struct {
 // look reports whether the agent is to be told to look things up.
 func (b *briefed) look() bool { return b != nil && b.Score != nil && *b.Score >= b.Threshold }
 
+// briefing is what the request before a reply said: whether the agent's
+// previous reply already did for the messages that came during it, and,
+// for an agent asked so, whether it should look things up first and which
+// of its memories bear on the reply (nil when not asked).
+type briefing struct {
+	covered bool
+	lookup  *briefed
+	recall  *memoryBrief
+}
+
 // brief is the request before p answers entries, its questions in one
-// request: whether p's previous reply already did for the messages that
-// came during it, and, when p is asked so, whether it should look things
-// up first (nil when it is not). A failed request is no decision: the
-// messages are answered, and nothing is looked up.
-func (m *Module) brief(ctx context.Context, p *profile, entries []entry, previous string, during func(entry) bool) (bool, *briefed, error) {
+// request. A failed request is no decision: the messages are answered,
+// nothing is looked up, and no memory is brought.
+func (m *Module) brief(ctx context.Context, p *profile, entries []entry, previous string, during func(entry) bool) (briefing, error) {
 	es := make([]otogi.Event, 0, len(entries))
 	for _, en := range entries {
 		es = append(es, en.e)
@@ -619,7 +629,8 @@ func (m *Module) brief(ctx context.Context, p *profile, entries []entry, previou
 
 // briefEvents is brief for events; during(i) says whether es[i] came
 // during the previous reply.
-func (m *Module) briefEvents(ctx context.Context, p *profile, es []otogi.Event, during func(int) bool, previous string) (bool, *briefed, error) {
+func (m *Module) briefEvents(ctx context.Context, p *profile, es []otogi.Event, during func(int) bool, previous string) (briefing, error) {
+	var out briefing
 	var present []*profile
 	for _, q := range m.profiles {
 		if m.answers(q, es[0].ChatKey()) {
@@ -628,7 +639,7 @@ func (m *Module) briefEvents(ctx context.Context, p *profile, es []otogi.Event, 
 	}
 	state, msgs, err := m.judgeState(ctx, es, present, p.Media != nil)
 	if err != nil {
-		return false, nil, err
+		return out, err
 	}
 	brief := briefState{Chat: state.Chat, Agents: state.Agents, History: state.History, Batch: msgs}
 	questions := map[string]decision.Question{}
@@ -641,24 +652,45 @@ func (m *Module) briefEvents(ctx context.Context, p *profile, es []otogi.Event, 
 			brief.Reply.During = append(brief.Reply.During, msgs[i])
 		}
 	}
-	var lookup *briefed
 	if p.lookup > 0 {
-		lookup = &briefed{Threshold: p.lookup}
+		out.lookup = &briefed{Threshold: p.lookup}
 		questions[lookupID] = lookupQuestion()
 	}
+	var candidates []memoryEntry
+	if p.recalls() {
+		if candidates, err = m.memoryCandidates(ctx, p, es); err != nil {
+			return out, err
+		}
+		if len(candidates) > 0 {
+			out.recall = &memoryBrief{Candidates: len(candidates), Threshold: p.memory.recall}
+			brief.Memories = make(map[string]string, len(candidates))
+			for _, e := range candidates {
+				id := memoryQuestionID(e.ID)
+				brief.Memories[id] = withoutOperatorMark(e.Text)
+				questions[id] = memoryQuestion(id)
+			}
+		}
+	}
 	if len(questions) == 0 {
-		return false, nil, nil
+		return out, nil
 	}
 	answers, err := m.decider.Decide(ctx, decision.Request{State: brief, Questions: questions})
 	if err != nil {
-		if lookup != nil {
-			lookup.Error = err.Error()
+		if out.lookup != nil {
+			out.lookup.Error = err.Error()
 		}
-		return false, lookup, nil
+		if out.recall != nil {
+			out.recall.Error = err.Error()
+		}
+		return out, nil
 	}
-	if s, ok := answers[lookupID]; ok && lookup != nil {
-		lookup.Score = &s
+	if s, ok := answers[lookupID]; ok && out.lookup != nil {
+		out.lookup.Score = &s
+	}
+	if out.recall != nil {
+		out.recall.bring(candidates, answers)
 	}
 	covered, ok := answers[coveredID]
-	return ok && covered >= coveredThreshold, lookup, nil
+	out.covered = ok && covered >= coveredThreshold
+	return out, nil
 }

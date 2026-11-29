@@ -40,7 +40,7 @@ type ask struct {
 	trigger string
 	j       *judgment    // the judgment that woke p for the first, if one did
 	batch   *batchInfo   // nil when p did not wait
-	lookup  *briefed     // what the request before the reply said of looking things up; nil when not asked yet
+	brief   *briefing    // what the request before the reply said; nil when not asked yet
 	stale   *staleCheck  // what the check before the reply went out said; nil when it asked nothing
 	hidden  int          // how many stickers the agent is given past its list
 	resent  *sentPicture // the picture of the chat the reply sent again; nil when it sent none
@@ -114,6 +114,13 @@ func (m *Module) respond(ctx context.Context, inv otogi.Invocation, a ask, until
 	if note := p.note(a.trigger); note != "" {
 		sent.Content = llm.Join(sent.Content, otogi.TextMessage(note))
 	}
+	if a.brief == nil && (p.lookup > 0 || p.recalls()) {
+		b, err := m.briefEvents(ctx, p, a.msgs, func(int) bool { return false }, "")
+		if err != nil {
+			return "", err
+		}
+		a.brief = &b
+	}
 	var recall *recaller
 	if p.memory != nil {
 		if recall, err = m.recallerFor(ctx, p, e.Destination()); err != nil {
@@ -123,13 +130,17 @@ func (m *Module) respond(ctx context.Context, inv otogi.Invocation, a ask, until
 			sent.Content = llm.Join(sent.Content, otogi.TextMessage(recall.note()))
 		}
 	}
-	if a.lookup == nil && p.lookup > 0 {
-		if _, a.lookup, err = m.briefEvents(ctx, p, a.msgs, func(int) bool { return false }, ""); err != nil {
+	if a.brief != nil {
+		note, err := m.broughtNote(ctx, e.Destination(), a.brief.recall)
+		if err != nil {
 			return "", err
 		}
-	}
-	if a.lookup.look() {
-		sent.Content = llm.Join(sent.Content, otogi.TextMessage(lookupNote))
+		if note != "" {
+			sent.Content = llm.Join(sent.Content, otogi.TextMessage(note))
+		}
+		if a.brief.lookup.look() {
+			sent.Content = llm.Join(sent.Content, otogi.TextMessage(lookupNote))
+		}
 	}
 	marked := hasRoleMark(sent.Content) || slices.ContainsFunc(path, func(t storedTurn) bool { return hasRoleMark(t.Turn.Content) })
 	req := llm.Request{Model: p.Model, System: m.system(p, e, stickerList, marked), Thinking: p.Thinking, MaxOutput: p.MaxOutput, Temperature: p.Temperature, Tools: p.builtins, Plain: p.PlainText}
@@ -869,8 +880,11 @@ func (m *Module) record(ctx context.Context, a ask, ids []int64, out llm.RunResu
 	if a.j != nil {
 		payload["judged"] = a.j
 	}
-	if a.lookup != nil {
-		payload["lookup"] = a.lookup
+	if b := a.brief; b != nil && b.lookup != nil {
+		payload["lookup"] = b.lookup
+	}
+	if b := a.brief; b != nil && b.recall != nil {
+		payload["recall"] = b.recall
 	}
 	if a.stale != nil {
 		payload["stale"] = a.stale

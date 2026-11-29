@@ -108,16 +108,23 @@ type NotesConfig struct {
 
 // MemoryConfig has an agent keep a memory of each chat it serves.
 type MemoryConfig struct {
-	Provider string `json:"provider,omitempty" format:"llm-provider" doc:"The provider of the model that takes messages into the memory and picks what the agent recalls; unset is the agent's own."`
-	Model    string `json:"model,omitempty" format:"llm-model" doc:"That model; unset is the agent's own. Required with provider. A cheap, fast one does."`
-	Thinking string `json:"thinking,omitempty" enum:"minimal,low,medium,high" format:"llm-thinking" doc:"How much that model thinks; unset is minimal."`
-	Batch    int    `json:"batch,omitempty" minimum:"20" default:"100" doc:"How many messages out of the agent's sight are taken into its memory at once. Messages about to be pruned are taken however few."`
+	Provider string              `json:"provider,omitempty" format:"llm-provider" doc:"The provider of the model that takes messages into the memory and picks what the agent recalls; unset is the agent's own."`
+	Model    string              `json:"model,omitempty" format:"llm-model" doc:"That model; unset is the agent's own. Required with provider. A cheap, fast one does."`
+	Thinking string              `json:"thinking,omitempty" enum:"minimal,low,medium,high" format:"llm-thinking" doc:"How much that model thinks; unset is minimal."`
+	Batch    int                 `json:"batch,omitempty" minimum:"20" default:"100" doc:"How many messages out of the agent's sight are taken into its memory at once. Messages about to be pruned are taken however few."`
+	Recall   *MemoryRecallConfig `json:"recall,omitempty" doc:"Before each reply, ask the decision service which of the agent's memories bear on it: those about the people in the chat it sees, and those about the chat itself, up to 60. Up to 3 past the threshold end its turn, in that request alone. Needs the decision module."`
+}
+
+// MemoryRecallConfig has memories that bear on a reply brought to it.
+type MemoryRecallConfig struct {
+	Threshold float64 `json:"threshold,omitempty" minimum:"0" maximum:"1" default:"0.8" doc:"How sure the judgment must be that a memory bears on the reply. On Eku's chats, 0.8 brought memories to 21 of 30 rounds that needed one, and to about 1 in 8 that needed none; 0.9 to 13 of 30, and almost none that needed none."`
 }
 
 // The memory settings a memory block leaves unset.
 const (
 	defaultMemoryThinking = "minimal"
 	defaultMemoryBatch    = 100
+	defaultMemoryRecall   = 0.8
 )
 
 // memoryOf is a validated memory block.
@@ -125,6 +132,7 @@ type memoryOf struct {
 	provider        llm.Provider
 	model, thinking string
 	batch           int
+	recall          float64 // how sure a memory must be judged to bear on a reply to be brought to it; 0 brings none
 }
 
 // MediaConfig has an agent read the media module's descriptions.
@@ -480,6 +488,9 @@ func (c *Config) profiles(providers func(string) (llm.Provider, error)) ([]*prof
 			}
 			if mem.batch < 20 {
 				refuse(".memory.batch", fmt.Errorf("%d: want at least 20", mc.Batch))
+			}
+			if mc.Recall != nil {
+				mem.recall = cmp.Or(mc.Recall.Threshold, defaultMemoryRecall)
 			}
 			p.memory = mem
 		}
