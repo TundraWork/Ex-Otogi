@@ -44,6 +44,12 @@ type replyScene struct {
 	Original  json.RawMessage                 `json:"original"`
 }
 
+// toolCall is a function the agent called, from its chat.tool record.
+type toolCall struct {
+	Function string `json:"function"`
+	Outcome  string `json:"outcome"`
+}
+
 // replyResult is what the agent did in a replayed scene.
 type replyResult struct {
 	ID       int64            `json:"id"`
@@ -51,7 +57,8 @@ type replyResult struct {
 	Model    string           `json:"model"`
 	Sent     []string         `json:"sent"`               // the text of each message sent
 	Stickers []int            `json:"stickers,omitempty"` // the stickers sent, by number
-	Tools    []string         `json:"tools,omitempty"`    // the functions it called, in order
+	Tools    []toolCall       `json:"tools,omitempty"`    // the functions it called, in order
+	Builtins []string         `json:"builtins,omitempty"` // the provider's own tools it used, such as google_search
 	Reply    any              `json:"reply,omitempty"`    // the chat.reply record
 	Requests []map[string]any `json:"requests,omitempty"` // each llm record, without the system prompt, messages, and tools
 	Records  []string         `json:"records"`            // the kinds of every record written
@@ -126,7 +133,11 @@ func TestReplayReplies(t *testing.T) {
 					t.Parallel()
 				}
 				r := replayScene(t, c, s, stickers, tools, key, realtime)
-				t.Logf("scene %d (%s): %d sent, stickers %v, tools %v, %dms (%dms of requests)%s", s.ID, s.Trigger, len(r.Sent), r.Stickers, r.Tools, r.TookMS, r.RequestsMS, cmp.Or(", error "+r.Error, ""))
+				failed := ""
+				if r.Error != "" {
+					failed = ", error " + r.Error
+				}
+				t.Logf("scene %d (%s): %d sent, stickers %v, tools %v, built-in %v, %dms (%dms of requests)%s", s.ID, s.Trigger, len(r.Sent), r.Stickers, r.Tools, r.Builtins, r.TookMS, r.RequestsMS, failed)
 				results[i] = r
 			})
 		}
@@ -284,15 +295,15 @@ func replayIn(t *testing.T, c Config, p ProfileConfig, s replyScene, stickers []
 
 	ctx := context.Background()
 	for j, e := range s.History {
-		h.historyEvent(t, p.Name, e, j)
+		h.historyEvent(t, p.Name, "history", e, j)
 	}
 	timeout := h.m.Descriptor().Timeout
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var errs []string
 	for _, e := range s.Batch {
-		if wait := e.OccurredAt.Sub(h.m.now()); wait > 0 && wait < 30*time.Second {
-			time.Sleep(wait)
+		if wait := e.OccurredAt.Sub(h.m.now()); wait > 0 {
+			time.Sleep(wait) // no time at all on virtual time
 		}
 		wg.Go(func() {
 			ctx, cancel := context.WithTimeout(ctx, timeout)
@@ -320,12 +331,22 @@ func replayIn(t *testing.T, c Config, p ProfileConfig, s replyScene, stickers []
 		}
 	}
 	h.mu.Unlock()
-	res.Stickers = pics.sent()
+	// What was sent and called is read from the module's records: a sticker
+	// it sent (examine_media looks at stickers too, without sending them),
+	// and each function call with its outcome, whichever the provider.
 	h.host.mu.Lock()
 	for _, r := range h.host.records {
 		res.Records = append(res.Records, r.Kind)
-		if r.Kind == "chat.reply" {
+		payload, _ := r.Payload.(map[string]any)
+		switch r.Kind {
+		case "chat.reply":
 			res.Reply = r.Payload
+			if st, ok := payload["sticker"].(*sentSticker); ok && st.Ref != "" {
+				res.Stickers = append(res.Stickers, st.ID)
+			}
+		case "chat.tool":
+			name, _ := payload["function"].(string)
+			res.Tools = append(res.Tools, toolCall{Function: name, Outcome: r.Outcome})
 		}
 	}
 	h.host.mu.Unlock()
@@ -340,32 +361,32 @@ func replayIn(t *testing.T, c Config, p ProfileConfig, s replyScene, stickers []
 			}
 		}
 		res.Requests = append(res.Requests, kept)
-		if calls, ok := payload["calls"].([]llm.Call); ok {
-			for _, call := range calls {
-				res.Tools = append(res.Tools, call.Name)
-			}
-		}
+		res.Builtins = append(res.Builtins, builtinCalls(payload["output"])...)
 	}
 	rec.mu.Unlock()
 }
 
-// historyEvent puts e, a message of the chat before the scene, in the
-// transcript without handling it, as historyLine does a replayed line: the
-// agent's own messages as replies it was called for, so that a reply to one
-// continues its thread.
-func (h *harness) historyEvent(t *testing.T, agent string, e otogi.Event, i int) {
-	t.Helper()
-	ctx, to := context.Background(), e.Destination()
-	if e.Direction == otogi.DirectionOutgoing {
-		turn := []storedTurn{{Turn: llm.Turn{Role: llm.RoleUser, Content: otogi.TextMessage("(replayed)")}}}
-		ref := otogi.EventRef{Platform: e.Platform, Account: e.Account, Conversation: e.Conversation.ID, SourceEvent: e.SourceID}
-		if _, err := h.m.store.thread(ctx, agent, "history", to, 0, turn, []sentMessage{{Ref: ref}}, e.OccurredAt); err != nil {
-			t.Fatalf("history %d: %v", i, err)
+// builtinCalls lists the provider's own tools a request used, from the
+// steps of its output as a Gemini record has them: google_search_call and
+// the like, function calls left out.
+func builtinCalls(output any) []string {
+	data, err := json.Marshal(output)
+	if err != nil {
+		return nil
+	}
+	var steps []struct {
+		Type string `json:"type"`
+	}
+	if json.Unmarshal(data, &steps) != nil {
+		return nil
+	}
+	var out []string
+	for _, st := range steps {
+		if name, ok := strings.CutSuffix(st.Type, "_call"); ok && name != "function" {
+			out = append(out, name)
 		}
 	}
-	if err := h.m.store.record(ctx, to, transcriptLine(e)); err != nil {
-		t.Fatalf("history %d: %v", i, err)
-	}
+	return out
 }
 
 // sceneDecider answers as the scene's reply was triggered: the trigger's
@@ -433,11 +454,9 @@ func (sceneDescriber) Original(context.Context, otogi.Destination, otogi.Media) 
 	return otogi.Media{}, mediasvc.ErrNotKept
 }
 
-// sceneStickers are the kept stickers, each a dot, noting those sent.
+// sceneStickers are the kept stickers, each a dot.
 type sceneStickers struct {
-	list  []mediasvc.Sticker
-	mu    sync.Mutex
-	shown []int
+	list []mediasvc.Sticker
 }
 
 func (s *sceneStickers) List(context.Context) ([]mediasvc.Sticker, error) {
@@ -449,9 +468,6 @@ func (s *sceneStickers) Picture(_ context.Context, id int) (otogi.Media, mediasv
 	if i < 0 {
 		return otogi.Media{}, mediasvc.Sticker{}, mediasvc.ErrNoSticker
 	}
-	s.mu.Lock()
-	s.shown = append(s.shown, id)
-	s.mu.Unlock()
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, image.NewGray(image.Rect(0, 0, 1, 1))); err != nil {
 		return otogi.Media{}, mediasvc.Sticker{}, err
@@ -462,12 +478,6 @@ func (s *sceneStickers) Picture(_ context.Context, id int) (otogi.Media, mediasv
 		Source: otogi.MediaSource{Kind: otogi.MediaSourceInline, Inline: buf.Bytes()},
 		Hashes: []otogi.MediaHash{{Algorithm: "sha256", Value: sum[:]}},
 	}, s.list[i], nil
-}
-
-func (s *sceneStickers) sent() []int {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return slices.Clone(s.shown)
 }
 
 // unavailableTools declares fs as a module would, each failing when called.

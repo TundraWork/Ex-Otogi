@@ -238,18 +238,29 @@ func replayTimed(t *testing.T, realtime bool, lines []replayLine, c Config, deci
 // the agent's own lines as replies it was called for.
 func (h *harness) historyLine(t *testing.T, agent string, l replayLine, i int) {
 	t.Helper()
-	ctx, at := context.Background(), time.UnixMilli(l.At)
-	to := otogi.Destination{Platform: "telegram", Account: "main", Conversation: "chat:1"}
+	at := time.UnixMilli(l.At)
 	e := h.message(l.From, l.Text, func(e *otogi.Event) { e.OccurredAt, e.SourceID = at, otogi.SourceEventID(fmt.Sprintf("history-%d", i)) })
 	if l.Agent {
 		e.Direction = otogi.DirectionOutgoing
+	}
+	h.historyEvent(t, agent, replayCause(l), e, i)
+}
+
+// historyEvent puts e in the transcript at its time without handling it.
+// The agent's own message (outgoing) is also a reply it was called for, by
+// cause, so that a reply to it continues its thread.
+func (h *harness) historyEvent(t *testing.T, agent, cause string, e otogi.Event, i int) {
+	t.Helper()
+	ctx, to := context.Background(), e.Destination()
+	if e.Direction == otogi.DirectionOutgoing {
 		turn := []storedTurn{{Turn: llm.Turn{Role: llm.RoleUser, Content: otogi.TextMessage("(replayed)")}}}
-		if _, err := h.m.store.thread(ctx, agent, replayCause(l), to, 0, turn, []sentMessage{{Ref: otogi.EventRef{Platform: "telegram", Account: "main", Conversation: "chat:1", SourceEvent: e.SourceID}}}, at); err != nil {
-			t.Fatal(err)
+		ref := otogi.EventRef{Platform: e.Platform, Account: e.Account, Conversation: e.Conversation.ID, SourceEvent: e.SourceID}
+		if _, err := h.m.store.thread(ctx, agent, cause, to, 0, turn, []sentMessage{{Ref: ref}}, e.OccurredAt); err != nil {
+			t.Fatalf("history %d: %v", i, err)
 		}
 	}
 	if err := h.m.store.record(ctx, to, transcriptLine(e)); err != nil {
-		t.Fatal(err)
+		t.Fatalf("history %d: %v", i, err)
 	}
 }
 
