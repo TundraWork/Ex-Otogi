@@ -116,7 +116,7 @@ func newProvider(t *testing.T, s *server) (*Provider, *recorder) {
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
 	rec := &recorder{}
-	p, err := New(Config{APIKey: "key", BaseURL: srv.URL, Recorder: rec, Logger: quiet})
+	p, err := New(Config{Name: "gemini", APIKey: "key", BaseURL: srv.URL, Recorder: rec, Logger: quiet})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,14 +219,54 @@ func TestGeneratePlainText(t *testing.T) {
 	}
 }
 
+// A provider goes by its name: in its records, its errors, and the turns
+// it makes; one with none is refused.
+func TestProviderGoesByItsName(t *testing.T) {
+	if _, err := New(Config{APIKey: "key", Recorder: &recorder{}, Logger: quiet}); !errors.Is(err, otogi.ErrInvalid) {
+		t.Fatalf("no name: %v", err)
+	}
+	s := &server{responses: []func(http.ResponseWriter, *http.Request){failWith(400, `{"error":{"message":"API key not valid"}}`), stream(output, text("ok"), completed)}}
+	srv := httptest.NewServer(s)
+	t.Cleanup(srv.Close)
+	rec := &recorder{}
+	p, err := New(Config{Name: "gemini-free", APIKey: "key", BaseURL: srv.URL, Recorder: rec, Logger: quiet})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask := llm.Request{Model: "m", Turns: []llm.Turn{userTurn(otogi.Part{Kind: otogi.PartText, Text: "hi"})}}
+	_, err = p.Generate(context.Background(), ask, nil)
+	var failed *llm.HTTPError
+	if !errors.As(err, &failed) || failed.Provider != "gemini gemini-free" {
+		t.Fatalf("error %v", err)
+	}
+	resp, err := p.Generate(context.Background(), ask, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Turn.Native == nil || resp.Turn.Native.Provider != "gemini-free" {
+		t.Fatalf("native %+v", resp.Turn.Native)
+	}
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if len(rec.records) != 2 {
+		t.Fatalf("%d records", len(rec.records))
+	}
+	for _, r := range rec.records {
+		if r.Component != "llm:gemini-free" {
+			t.Fatalf("record %s %s", r.Kind, r.Component)
+		}
+	}
+}
+
 func TestGenerateResendsItsOwnTurnsExactly(t *testing.T) {
 	native := `[{"signature":"c2ln","type":"thought"},{"content":[{"text":"Hello","type":"text"}],"type":"model_output"}]`
 	s := &server{responses: []func(http.ResponseWriter, *http.Request){stream(output, text("ok"), completed)}}
 	p, _ := newProvider(t, s)
 	_, err := p.Generate(context.Background(), llm.Request{Model: "m", Turns: []llm.Turn{
 		userTurn(otogi.Part{Kind: otogi.PartText, Text: "hi"}),
-		{Role: llm.RoleModel, Content: otogi.TextMessage("Hello"), Native: &llm.Native{Provider: Name, Data: json.RawMessage(native)}},
+		{Role: llm.RoleModel, Content: otogi.TextMessage("Hello"), Native: &llm.Native{Provider: "gemini", Data: json.RawMessage(native)}},
 		{Role: llm.RoleModel, Content: otogi.TextMessage("from elsewhere"), Native: &llm.Native{Provider: "other", Data: json.RawMessage(`{}`)}},
+		{Role: llm.RoleModel, Content: otogi.TextMessage("from another key"), Native: &llm.Native{Provider: "gemini-free", Data: json.RawMessage(native)}},
 		userTurn(otogi.Part{Kind: otogi.PartText, Text: "again"}),
 	}}, nil)
 	if err != nil {
@@ -234,7 +274,7 @@ func TestGenerateResendsItsOwnTurnsExactly(t *testing.T) {
 	}
 	input, _ := json.Marshal(s.requests()[0]["input"])
 	want := `[{"content":[{"text":"hi","type":"text"}],"type":"user_input"},` + native[1:len(native)-1] +
-		`,{"content":[{"text":"from elsewhere","type":"text"}],"type":"model_output"},{"content":[{"text":"again","type":"text"}],"type":"user_input"}]`
+		`,{"content":[{"text":"from elsewhere","type":"text"}],"type":"model_output"},{"content":[{"text":"from another key","type":"text"}],"type":"model_output"},{"content":[{"text":"again","type":"text"}],"type":"user_input"}]`
 	if string(input) != want {
 		t.Fatalf("input %s\nwant  %s", input, want)
 	}
@@ -372,7 +412,7 @@ func TestEndpointsMayIncludeTheVersion(t *testing.T) {
 	s := &server{responses: []func(http.ResponseWriter, *http.Request){stream(output, text("ok"), completed)}}
 	srv := httptest.NewServer(s)
 	t.Cleanup(srv.Close)
-	p, err := New(Config{APIKey: "key", BaseURL: srv.URL + "/v1beta", Recorder: &recorder{}, Logger: quiet})
+	p, err := New(Config{Name: "gemini", APIKey: "key", BaseURL: srv.URL + "/v1beta", Recorder: &recorder{}, Logger: quiet})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -416,7 +456,7 @@ func TestGenerateSendsFunctionResults(t *testing.T) {
 	native := `[{"arguments":{"a":1},"id":"c1","name":"add","type":"function_call"},{"arguments":{},"id":"c2","name":"fail","type":"function_call"}]`
 	_, err := p.Generate(context.Background(), llm.Request{Model: "m", Turns: []llm.Turn{
 		userTurn(otogi.Part{Kind: otogi.PartText, Text: "go"}),
-		{Role: llm.RoleModel, Native: &llm.Native{Provider: Name, Data: json.RawMessage(native)}},
+		{Role: llm.RoleModel, Native: &llm.Native{Provider: "gemini", Data: json.RawMessage(native)}},
 		{Role: llm.RoleTool, Results: []llm.Result{{CallID: "c1", Name: "add", Output: json.RawMessage(`{"sum":1}`)}, {CallID: "c2", Name: "fail", Error: "no such chat"}}},
 		{Role: llm.RoleModel, Calls: []llm.Call{{ID: "c3", Name: "add", Args: json.RawMessage(`{"a":2}`)}}},
 	}}, nil)

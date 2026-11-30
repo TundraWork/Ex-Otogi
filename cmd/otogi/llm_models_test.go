@@ -51,7 +51,7 @@ func TestLLMModelsAPI(t *testing.T) {
 		{"name":"models/text-embedding-004","supportedGenerationMethods":["embedContent"]}]}`)
 	deepseek := newListService(t, "/models", `{"object":"list","data":[
 		{"id":"deepseek-flash","object":"model","owned_by":"deepseek","input_modalities":["text","image"],"effort":{"supported_levels":["low","high","max"]}}]}`)
-	both := `{"gemini": {"api_key": "${OTOGI_TEST_GEMINI_KEY}", "base_url": "` + gemini.url + `/v1beta"},
+	both := `{"gemini": {"gemini": {"api_key": "${OTOGI_TEST_GEMINI_KEY}", "base_url": "` + gemini.url + `/v1beta"}},
 		"openai": {"deepseek": {"base_url": "` + deepseek.url + `", "api_key": "${OTOGI_TEST_DEEPSEEK_KEY}"}}}`
 	contains := func(what, body string, want ...string) {
 		t.Helper()
@@ -105,7 +105,7 @@ func TestLLMModelsAPI(t *testing.T) {
 		}
 
 		// A provider removed takes its list with it: added back, it has none.
-		do("PUT", "/api/system/llm/settings", `"1"`, `{"gemini": {"api_key": "${OTOGI_TEST_GEMINI_KEY}", "base_url": "`+gemini.url+`/v1beta"}}`, 200)
+		do("PUT", "/api/system/llm/settings", `"1"`, `{"gemini": {"gemini": {"api_key": "${OTOGI_TEST_GEMINI_KEY}", "base_url": "`+gemini.url+`/v1beta"}}}`, 200)
 		body = do("GET", "/api/system/llm/providers", "", "", 200)
 		if strings.Contains(body, "deepseek") {
 			t.Fatalf("a removed provider is listed: %s", body)

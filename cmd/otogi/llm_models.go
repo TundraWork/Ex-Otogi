@@ -33,8 +33,9 @@ type modelList struct {
 
 func (a systemAPI) Providers(ctx context.Context) ([]management.LLMProvider, error) {
 	out := []management.LLMProvider{}
-	for _, name := range slices.Sorted(maps.Keys(*a.settings.system.providers.Load())) {
-		p, err := a.settings.savedModels(ctx, name)
+	providers := *a.settings.system.providers.Load()
+	for _, name := range slices.Sorted(maps.Keys(providers)) {
+		p, err := a.settings.savedModels(ctx, name, providers[name])
 		if err != nil {
 			return nil, err
 		}
@@ -48,17 +49,18 @@ func (a systemAPI) FetchModels(ctx context.Context, name, by string) (management
 }
 
 // providerOf is a provider by name, as the API shows it, without models.
-func providerOf(name string) management.LLMProvider {
+func providerOf(name string, p llm.Provider) management.LLMProvider {
 	kind := "openai"
-	if name == gemini.Name {
+	if _, ok := p.(*gemini.Provider); ok {
 		kind = "gemini"
 	}
 	return management.LLMProvider{Name: name, Kind: kind, Models: []llm.Model{}}
 }
 
-// savedModels is a provider with the list last fetched from it, if any.
-func (s *moduleSettings) savedModels(ctx context.Context, name string) (management.LLMProvider, error) {
-	out := providerOf(name)
+// savedModels is the provider p named name with the list last fetched from
+// it, if any.
+func (s *moduleSettings) savedModels(ctx context.Context, name string, p llm.Provider) (management.LLMProvider, error) {
+	out := providerOf(name, p)
 	data, ok, err := s.store.Store(llmSection).Get(ctx, modelsKey+name)
 	if err != nil || !ok {
 		return out, err
@@ -103,7 +105,7 @@ func (s *moduleSettings) fetchModels(ctx context.Context, name, by string) (mana
 	if err := s.store.Store(llmSection).Put(ctx, modelsKey+name, data); err != nil {
 		return management.LLMProvider{}, err
 	}
-	out := providerOf(name)
+	out := providerOf(name, p)
 	out.FetchedAt, out.FetchedBy, out.Models = saved.At, saved.By, saved.Models
 	return out, nil
 }

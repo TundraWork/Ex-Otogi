@@ -353,7 +353,7 @@ func TestReplayTimed(t *testing.T) {
 		model, err = openai.New(openai.Config{Name: "deepseek", BaseURL: cmp.Or(os.Getenv("OTOGI_DEEPSEEK_BASE_URL"), "https://api.deepseek.com"), APIKey: os.Getenv("OTOGI_DEEPSEEK_API_KEY"), Recorder: otogi.NopRecorder{}, Logger: quiet})
 		modelName = cmp.Or(os.Getenv("OTOGI_DEEPSEEK_MODEL"), "deepseek-flash")
 	case os.Getenv("OTOGI_GEMINI_API_KEY") != "":
-		model, err = gemini.New(gemini.Config{APIKey: os.Getenv("OTOGI_GEMINI_API_KEY"), BaseURL: os.Getenv("OTOGI_GEMINI_BASE_URL"), Recorder: otogi.NopRecorder{}, Logger: quiet})
+		model, err = gemini.New(gemini.Config{Name: "gemini", APIKey: os.Getenv("OTOGI_GEMINI_API_KEY"), BaseURL: os.Getenv("OTOGI_GEMINI_BASE_URL"), Recorder: otogi.NopRecorder{}, Logger: quiet})
 		modelName = cmp.Or(os.Getenv("OTOGI_GEMINI_MODEL"), "gemini-3.8-flash")
 	default:
 		t.Skip("neither OTOGI_DEEPSEEK_API_KEY nor OTOGI_GEMINI_API_KEY is set")

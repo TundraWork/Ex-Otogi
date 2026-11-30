@@ -31,7 +31,7 @@ func TestLiveConversation(t *testing.T) {
 	if key == "" {
 		t.Skip("OTOGI_GEMINI_API_KEY is not set")
 	}
-	g, err := gemini.New(gemini.Config{APIKey: key, BaseURL: os.Getenv("OTOGI_GEMINI_BASE_URL"), Recorder: otogi.NopRecorder{}, Logger: slog.New(slog.DiscardHandler)})
+	g, err := gemini.New(gemini.Config{Name: "gemini", APIKey: key, BaseURL: os.Getenv("OTOGI_GEMINI_BASE_URL"), Recorder: otogi.NopRecorder{}, Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestLiveStickerThread(t *testing.T) {
 		provider  func(key string) (llm.Provider, string, error)
 	}{
 		{"gemini", "OTOGI_GEMINI_API_KEY", func(key string) (llm.Provider, string, error) {
-			g, err := gemini.New(gemini.Config{APIKey: key, BaseURL: os.Getenv("OTOGI_GEMINI_BASE_URL"), Recorder: otogi.NopRecorder{}, Logger: quiet})
+			g, err := gemini.New(gemini.Config{Name: "gemini", APIKey: key, BaseURL: os.Getenv("OTOGI_GEMINI_BASE_URL"), Recorder: otogi.NopRecorder{}, Logger: quiet})
 			return g, cmp.Or(os.Getenv("OTOGI_GEMINI_MODEL"), "gemini-3.8-flash"), err
 		}},
 		{"deepseek", "OTOGI_DEEPSEEK_API_KEY", func(key string) (llm.Provider, string, error) {
@@ -142,7 +142,7 @@ func TestLiveTools(t *testing.T) {
 	if key == "" {
 		t.Skip("OTOGI_GEMINI_API_KEY is not set")
 	}
-	g, err := gemini.New(gemini.Config{APIKey: key, BaseURL: os.Getenv("OTOGI_GEMINI_BASE_URL"), Recorder: otogi.NopRecorder{}, Logger: slog.New(slog.DiscardHandler)})
+	g, err := gemini.New(gemini.Config{Name: "gemini", APIKey: key, BaseURL: os.Getenv("OTOGI_GEMINI_BASE_URL"), Recorder: otogi.NopRecorder{}, Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}

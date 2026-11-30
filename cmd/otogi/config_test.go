@@ -61,15 +61,22 @@ func TestLLMProviders(t *testing.T) {
 	t.Setenv("TEST_GEMINI_KEY", "k")
 	sys := newSystem(new(slog.LevelVar), otogi.NopRecorder{}, slog.New(slog.DiscardHandler))
 	settings := llmSettings{
-		Gemini: &geminiSettings{APIKey: "${TEST_GEMINI_KEY}", BaseURL: "https://gateway.example/gemini"},
+		Gemini: map[string]geminiSettings{
+			"gemini":      {APIKey: "${TEST_GEMINI_KEY}", BaseURL: "https://gateway.example/gemini"},
+			"gemini-free": {APIKey: "${TEST_GEMINI_KEY}"},
+		},
 		OpenAI: map[string]openAISettings{"deepseek": {APIKey: "${TEST_GEMINI_KEY}", BaseURL: "https://api.deepseek.com"}},
 	}
 	if _, err := sys.applyLLM(settings, os.LookupEnv); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"gemini", "deepseek"} {
-		if p, err := sys.provider(name); p == nil || err != nil {
+	for name, kind := range map[string]string{"gemini": "gemini", "gemini-free": "gemini", "deepseek": "openai"} {
+		p, err := sys.provider(name)
+		if p == nil || err != nil {
 			t.Fatalf("%s: %v, %v", name, p, err)
+		}
+		if got := providerOf(name, p).Kind; got != kind {
+			t.Errorf("%s: kind %s, want %s", name, got, kind)
 		}
 	}
 	if _, err := sys.provider("openai"); err == nil || !strings.Contains(err.Error(), `"openai"`) {

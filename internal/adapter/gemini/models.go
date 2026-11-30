@@ -20,7 +20,7 @@ func (p *Provider) ListModels(ctx context.Context) ([]llm.Model, error) {
 	out := []llm.Model{}
 	for m, err := range p.client.Models.All(ctx) {
 		if err != nil {
-			return nil, xs.failure(ctx, err)
+			return nil, xs.failure(ctx, p.name, err)
 		}
 		if !slices.Contains(m.SupportedActions, "generateContent") {
 			continue

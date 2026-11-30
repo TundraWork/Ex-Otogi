@@ -280,7 +280,7 @@ func TestLLMSettingsRebuildTheModulesUsingAProvider(t *testing.T) {
 		"without the provider the module names": `{}`,
 		"a pasted key":                          `{"openai": {"deepseek": {"base_url": "` + first + `", "api_key": "value-pasted"}}}`,
 		"an address that is no URL":             `{"openai": {"deepseek": {"base_url": "deepseek", "api_key": "${OTOGI_TEST_LLM_KEY}"}}}`,
-		"Gemini's name":                         `{"openai": {"gemini": {"base_url": "` + first + `", "api_key": "${OTOGI_TEST_LLM_KEY}"}}}`,
+		"a Gemini provider's name":              `{"gemini": {"deepseek": {"api_key": "${OTOGI_TEST_LLM_KEY}"}}, "openai": {"deepseek": {"base_url": "` + first + `", "api_key": "${OTOGI_TEST_LLM_KEY}"}}}`,
 	} {
 		if _, err := s.save(ctx, llmSection, 2, nil, json.RawMessage(settings), "Tundra"); !errors.Is(err, otogi.ErrInvalid) || strings.Contains(err.Error(), "value-") {
 			t.Fatalf("%s: %v", name, err)

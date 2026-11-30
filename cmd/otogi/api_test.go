@@ -123,7 +123,7 @@ func TestManagementAPI(t *testing.T) {
 	_, body = do("PATCH", "/api/modules/chat", "", `{"enabled": true}`, 422) // never configured
 	contains("chat without settings", body, "profiles")
 	t.Setenv("OTOGI_TEST_GEMINI_KEY", "value-gemini")
-	do("PUT", "/api/system/llm/settings", `"0"`, `{"gemini": {"api_key": "${OTOGI_TEST_GEMINI_KEY}"}}`, 200)
+	do("PUT", "/api/system/llm/settings", `"0"`, `{"gemini": {"gemini": {"api_key": "${OTOGI_TEST_GEMINI_KEY}"}}}`, 200)
 	do("PUT", "/api/modules/chat/settings", `"0"`, `{"profiles": [{"name": "Luna", "keywords": ["luna"], "provider": "gemini", "model": "m"}]}`, 200)
 	_, body = do("PATCH", "/api/modules/chat", "", `{"enabled": true}`, 200)
 	contains("chat", body, `"running":true`, `"allowlists":[{"name":"Luna","title":"Luna"`)
@@ -206,7 +206,7 @@ func TestRefusedSettingsNameTheirFields(t *testing.T) {
 	_, do := apiHarness(t, slog.New(slog.DiscardHandler))
 	t.Setenv("OTOGI_TEST_GEMINI_KEY", "value-gemini")
 	t.Setenv("OTOGI_TEST_QQ_SECRET", "value-qq")
-	do("PUT", "/api/system/llm/settings", `"0"`, `{"gemini": {"api_key": "${OTOGI_TEST_GEMINI_KEY}"}}`, 200)
+	do("PUT", "/api/system/llm/settings", `"0"`, `{"gemini": {"gemini": {"api_key": "${OTOGI_TEST_GEMINI_KEY}"}}}`, 200)
 	notImage := filepath.Join(t.TempDir(), "sticker.txt")
 	if err := os.WriteFile(notImage, []byte("not a picture"), 0o600); err != nil {
 		t.Fatal(err)
@@ -250,9 +250,11 @@ func TestRefusedSettingsNameTheirFields(t *testing.T) {
 		{"/api/modules/todou/settings", `{"cli": "todou", "agents": {"Main": {"server": "https://todou.test", "token": "${OTOGI_TEST_UNSET}"}}}`, []string{"agents.Main"}},
 		{"/api/modules/todou/settings", `{"cli": "todou", "agents": {"main": {"server": "https://todou.test", "token": "${OTOGI_TEST_UNSET}"}}}`, []string{"agents.main.token"}},
 		{"/api/modules/decision/settings", `{"jev": {"api_key": "${OTOGI_TEST_UNSET}"}}`, []string{"jev.api_key"}},
-		{"/api/system/llm/settings", `{"gemini": {"api_key": "${OTOGI_TEST_GEMINI_KEY}", "base_url": "ftp://gemini.test"},
-			"openai": {"DeepSeek": {"base_url": "https://deepseek.test", "api_key": "${OTOGI_TEST_GEMINI_KEY}"}, "ds": {"base_url": "deepseek.test", "api_key": "${OTOGI_TEST_GEMINI_KEY}"}}}`,
-			[]string{"gemini.base_url", "openai.DeepSeek", "openai.ds.base_url"}},
+		{"/api/system/llm/settings", `{"gemini": {"gemini": {"api_key": "${OTOGI_TEST_GEMINI_KEY}", "base_url": "ftp://gemini.test"}, "Free": {"api_key": "${OTOGI_TEST_GEMINI_KEY}"}},
+			"openai": {"DeepSeek": {"base_url": "https://deepseek.test", "api_key": "${OTOGI_TEST_GEMINI_KEY}"}, "ds": {"base_url": "deepseek.test", "api_key": "${OTOGI_TEST_GEMINI_KEY}"},
+			"gemini": {"base_url": "https://gemini.test", "api_key": "${OTOGI_TEST_GEMINI_KEY}"}}}`,
+			[]string{"gemini.Free", "gemini.gemini.base_url", "openai.DeepSeek", "openai.ds.base_url", "openai.gemini"}},
+		{"/api/system/llm/settings", `{"gemini": {"free": {"api_key": "${OTOGI_TEST_UNSET}"}}}`, []string{"gemini.free.api_key"}},
 		{"/api/system/llm/settings", `{"openai": {"ds": {"base_url": "https://deepseek.test", "api_key": "${OTOGI_TEST_UNSET}"}}}`, []string{"openai.ds.api_key"}},
 		{"/api/system/general/settings", `{"operators": ["alice", "telegram:user:1"], "command_prefixes": ["/", ""]}`, []string{"operators[0]", "command_prefixes[1]"}},
 		{"/api/system/accounts/settings", `{"telegram": [{"account": "a", "app_id": 1, "app_hash": "${OTOGI_TEST_UNSET}"}, {"account": "a", "app_id": 2, "app_hash": "${OTOGI_TEST_UNSET}"}]}`,
@@ -306,7 +308,7 @@ func TestRefusedSettingsNameTheirFields(t *testing.T) {
 func TestAPersonasNameCannotBeChanged(t *testing.T) {
 	_, do := apiHarness(t, slog.New(slog.DiscardHandler))
 	t.Setenv("OTOGI_TEST_GEMINI_KEY", "value-gemini")
-	do("PUT", "/api/system/llm/settings", `"0"`, `{"gemini": {"api_key": "${OTOGI_TEST_GEMINI_KEY}"}}`, 200)
+	do("PUT", "/api/system/llm/settings", `"0"`, `{"gemini": {"gemini": {"api_key": "${OTOGI_TEST_GEMINI_KEY}"}}}`, 200)
 	profile := func(name, keyword string) string {
 		return `{"name": "` + name + `", "keywords": ["` + keyword + `"], "provider": "gemini", "model": "m"}`
 	}
@@ -467,8 +469,8 @@ func TestSystemAPI(t *testing.T) {
 	do("PUT", "/api/system/general/settings", "", `{}`, 422) // If-Match is required
 	_, body = do("PUT", "/api/system/general/settings", `"0"`, `{"log_level": "loud", "eventlog_retention": "soon"}`, 422)
 	contains("invalid general settings", body, `"location":"log_level"`, `"location":"eventlog_retention"`)
-	_, body = do("PUT", "/api/system/llm/settings", `"0"`, `{"gemini": {"api_key": "value-pasted"}}`, 422)
-	contains("a pasted key", body, `"location":"gemini.api_key"`)
+	_, body = do("PUT", "/api/system/llm/settings", `"0"`, `{"gemini": {"gemini": {"api_key": "value-pasted"}}}`, 422)
+	contains("a pasted key", body, `"location":"gemini.gemini.api_key"`)
 	if strings.Contains(body, "value-") {
 		t.Fatalf("a refused key is in the answer: %s", body)
 	}

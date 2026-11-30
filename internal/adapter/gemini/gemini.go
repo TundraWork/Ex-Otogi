@@ -24,14 +24,14 @@ import (
 	"github.com/TundraWork/Ex-Otogi/pkg/otogi"
 )
 
-// Name is the provider's name in configuration, records, and llm.Native.
-const Name = "gemini"
-
 // maxAttempts bounds the attempts of one call, retries included.
 const maxAttempts = 3
 
 // Config configures the provider.
 type Config struct {
+	// Name is the provider's name in configuration, records, and
+	// llm.Native, such as "gemini".
+	Name string
 	// APIKey authenticates requests.
 	APIKey string
 	// BaseURL is the API's endpoint, with or without its version, for
@@ -46,6 +46,7 @@ type Config struct {
 
 // Provider is llm.Provider for Gemini.
 type Provider struct {
+	name     string
 	client   *genai.Client
 	recorder otogi.Recorder
 	log      *slog.Logger
@@ -55,8 +56,11 @@ type Provider struct {
 
 // New builds the provider. It does no I/O.
 func New(cfg Config) (*Provider, error) {
+	if cfg.Name == "" {
+		return nil, fmt.Errorf("gemini: a name is required: %w", otogi.ErrInvalid)
+	}
 	if cfg.APIKey == "" {
-		return nil, fmt.Errorf("gemini: an API key is required: %w", otogi.ErrInvalid)
+		return nil, fmt.Errorf("gemini %s: an API key is required: %w", cfg.Name, otogi.ErrInvalid)
 	}
 	base, version := splitVersion(cfg.BaseURL)
 	// Backend and key are explicit so GOOGLE_API_KEY, GEMINI_API_KEY, and
@@ -70,7 +74,7 @@ func New(cfg Config) (*Provider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gemini: %w", err)
 	}
-	return &Provider{client: client, recorder: cfg.Recorder, log: cfg.Logger, backoff: time.Second}, nil
+	return &Provider{name: cfg.Name, client: client, recorder: cfg.Recorder, log: cfg.Logger, backoff: time.Second}, nil
 }
 
 // apiVersion matches an API version path segment, such as v1beta.
@@ -90,7 +94,7 @@ func splitVersion(endpoint string) (base, version string) {
 // Generate runs one turn; see llm.Provider.
 func (p *Provider) Generate(ctx context.Context, req llm.Request, partial func(otogi.Message) error) (llm.Response, error) {
 	started := time.Now()
-	input, err := inputSteps(req.Turns)
+	input, err := inputSteps(req.Turns, p.name)
 	if err != nil {
 		return llm.Response{}, err
 	}
@@ -102,7 +106,7 @@ func (p *Provider) Generate(ctx context.Context, req llm.Request, partial func(o
 	if err != nil {
 		return llm.Response{}, err
 	}
-	c := &call{started: started, partial: partial, plain: req.Plain}
+	c := &call{provider: p.name, started: started, partial: partial, plain: req.Plain}
 	ctx = context.WithValue(ctx, exchangesKey{}, &c.exchanges)
 
 	var serverDelay time.Duration
@@ -147,7 +151,7 @@ func (p *Provider) Generate(ctx context.Context, req llm.Request, partial func(o
 func (p *Provider) attempt(ctx context.Context, body operations.CreateInteractionRequestBody, c *call) error {
 	res, err := p.client.Interactions.Create(ctx, operations.CreateInteractionRequest{Body: body}, operations.WithRetries(iaretry.Config{Strategy: "none"}))
 	if err != nil {
-		return c.exchanges.failure(ctx, err)
+		return c.exchanges.failure(ctx, p.name, err)
 	}
 	s := res.InteractionSSEStreamEvent
 	if s == nil {
@@ -155,7 +159,7 @@ func (p *Provider) attempt(ctx context.Context, body operations.CreateInteractio
 	}
 	defer func() {
 		if err := s.Close(); err != nil {
-			p.log.Debug("gemini: close stream", "error", err)
+			p.log.Debug(p.name+": close stream", "error", err)
 		}
 	}()
 	for s.Next() {
@@ -164,7 +168,7 @@ func (p *Provider) attempt(ctx context.Context, body operations.CreateInteractio
 		}
 	}
 	if err := s.Err(); err != nil {
-		return c.exchanges.failure(ctx, err)
+		return c.exchanges.failure(ctx, p.name, err)
 	}
 	return c.failure()
 }
@@ -298,11 +302,11 @@ func (p *Provider) record(ctx context.Context, req llm.Request, input []json.Raw
 	case len(xs) > 1 || took > slowCall || quiet.d > slowSilence:
 		level = slog.LevelWarn
 	}
-	p.log.Log(ctx, level, "gemini: call", "model", req.Model, "outcome", outcome, "took", took.Round(time.Millisecond).String(),
+	p.log.Log(ctx, level, p.name+": call", "model", req.Model, "outcome", outcome, "took", took.Round(time.Millisecond).String(),
 		"headers_after", headers, "first_output", c.firstOutput.Round(time.Millisecond).String(), "events", len(c.timeline),
 		"longest_silence", quiet.For, "silence_after", quiet.After, "silence_at", quiet.At, "interactions", c.interactions, "service_tier", c.tier, "error", errText(err))
 	p.recorder.Record(context.Background(), otogi.Record{
-		At: time.Now(), Kind: kind, Component: "llm:" + Name, Event: work.Event,
+		At: time.Now(), Kind: kind, Component: "llm:" + p.name, Event: work.Event,
 		Platform: work.Destination.Platform, Account: work.Destination.Account, Conversation: work.Destination.Conversation,
 		Outcome: outcome, Duration: time.Since(c.started), Payload: payload,
 	})

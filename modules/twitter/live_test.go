@@ -24,7 +24,7 @@ func TestLiveTranslate(t *testing.T) {
 	if key == "" {
 		t.Skip("OTOGI_GEMINI_API_KEY is not set")
 	}
-	provider, err := gemini.New(gemini.Config{APIKey: key, BaseURL: os.Getenv("OTOGI_GEMINI_BASE_URL"), Recorder: &host{}, Logger: slog.New(slog.DiscardHandler)})
+	provider, err := gemini.New(gemini.Config{Name: "gemini", APIKey: key, BaseURL: os.Getenv("OTOGI_GEMINI_BASE_URL"), Recorder: &host{}, Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}

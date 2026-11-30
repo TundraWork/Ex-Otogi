@@ -253,7 +253,7 @@ func retryDelay(body string) time.Duration {
 
 // failure is the error for a request or stream that failed, from what the
 // wire said: the SDK's own error text redacts response bodies.
-func (e *exchanges) failure(ctx context.Context, err error) error {
+func (e *exchanges) failure(ctx context.Context, provider string, err error) error {
 	if ctx.Err() != nil {
 		return fmt.Errorf("gemini: %w", ctx.Err())
 	}
@@ -268,7 +268,7 @@ func (e *exchanges) failure(ctx context.Context, err error) error {
 	if x.Status == http.StatusRequestTimeout || x.Status == http.StatusTooManyRequests || x.Status >= 500 {
 		kind = otogi.ErrUnavailable
 	}
-	return &llm.HTTPError{Provider: "gemini", Status: x.Status, Message: x.Body, Kind: kind}
+	return &llm.HTTPError{Provider: "gemini " + provider, Status: x.Status, Message: x.Body, Kind: kind}
 }
 
 // blockedError is a prompt or reply the API refused to serve, such as
@@ -305,11 +305,11 @@ func blockReason(x exchange) string {
 }
 
 // inputSteps converts turns to Interactions input steps. A model turn the
-// provider made is resent exactly as it was received.
-func inputSteps(turns []llm.Turn) ([]json.RawMessage, error) {
+// provider named provider made is resent exactly as it was received.
+func inputSteps(turns []llm.Turn, provider string) ([]json.RawMessage, error) {
 	var out []json.RawMessage
 	for i, t := range turns {
-		if t.Role == llm.RoleModel && t.Native != nil && t.Native.Provider == Name {
+		if t.Role == llm.RoleModel && t.Native != nil && t.Native.Provider == provider {
 			var steps []json.RawMessage
 			if err := json.Unmarshal(t.Native.Data, &steps); err != nil {
 				return nil, fmt.Errorf("gemini: turn %d: native steps: %w: %w", i, otogi.ErrInvalid, err)

@@ -34,7 +34,7 @@ What gets recorded:
   - the provider's interaction IDs;
   - the longest silence and what preceded it.
 
-  The same summary is one `gemini: call` line in the process log. Media data and the model's thought signatures appear as their size and SHA-256: a conversation's images and signatures are resent on every call, and the bytes stay in the platform message and the module's history;
+  The same summary is one `<name>: call` line in the process log, by the provider's name, such as `gemini: call`. Media data and the model's thought signatures appear as their size and SHA-256: a conversation's images and signatures are resent on every call, and the bytes stay in the platform message and the module's history;
 - every failed call to an external system a module depends on, with what was sent and what came back: a todou CLI call's arguments, input, exit code, and full stderr; problems the todou watcher reports and retries on its own; media the chat module could not show the model;
 - driver connection state changes, catch-up runs, and gaps;
 - process start, ready, drain, stop, and component failures.

@@ -41,7 +41,7 @@ func listProvider(t *testing.T, h http.Handler) *Provider {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	rec := &recorder{}
-	p, err := New(Config{APIKey: "key", BaseURL: srv.URL + "/v1beta", Recorder: rec, Logger: quiet})
+	p, err := New(Config{Name: "gemini", APIKey: "key", BaseURL: srv.URL + "/v1beta", Recorder: rec, Logger: quiet})
 	if err != nil {
 		t.Fatal(err)
 	}

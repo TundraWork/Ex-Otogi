@@ -31,7 +31,7 @@ func liveProvider(t *testing.T) (*Provider, *recorder) {
 		t.Skip("OTOGI_GEMINI_API_KEY is not set")
 	}
 	rec := &recorder{}
-	p, err := New(Config{APIKey: key, BaseURL: os.Getenv("OTOGI_GEMINI_BASE_URL"), Recorder: rec, Logger: quiet})
+	p, err := New(Config{Name: "gemini", APIKey: key, BaseURL: os.Getenv("OTOGI_GEMINI_BASE_URL"), Recorder: rec, Logger: quiet})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -72,7 +72,7 @@ type ProfileConfig struct {
 	Label         string        `json:"label,omitempty" doc:"When set, starts each reply in bold."`
 	Keywords      []string      `json:"keywords" minItems:"1" doc:"A message starting with one, or a reply to the agent, triggers it. In a group with judge.wake on, they name the agent for the judgment, which decides whether the message talks to it; when the judgment fails, the keyword triggers it."`
 	Mention       bool          `json:"mention,omitempty" doc:"A message mentioning the bot account triggers the agent too; a reply to a card or reminder the account sent for another module does not, though Telegram and QQ count it as one. Of several agents in a chat that set it, the first answers."`
-	Provider      string        `json:"provider" minLength:"1" format:"llm-provider" doc:"A language model provider set in the panel under Language models: gemini, or the name of an OpenAI-compatible service such as deepseek."`
+	Provider      string        `json:"provider" minLength:"1" format:"llm-provider" doc:"A language model provider set in the panel under Language models: the name of a Gemini provider, such as gemini, or of an OpenAI-compatible service, such as deepseek."`
 	Model         string        `json:"model" minLength:"1" format:"llm-model" doc:"The provider's model ID."`
 	Thinking      string        `json:"thinking,omitempty" enum:"minimal,low,medium,high" format:"llm-thinking" doc:"How much the model thinks before answering; unset is the model's default."`
 	MaxOutput     int           `json:"max_output,omitempty" minimum:"1" doc:"The most tokens a reply may have; unset is the model's default."`

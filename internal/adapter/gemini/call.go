@@ -20,6 +20,7 @@ import (
 // call is the state of one Generate: the steps of the model's turn, rebuilt
 // from the stream's deltas, and what is needed to record it.
 type call struct {
+	provider  string // the provider's name, in llm.Native
 	started   time.Time
 	partial   func(otogi.Message) error
 	plain     bool // the request's Plain
@@ -350,7 +351,7 @@ func (c *call) response() llm.Response {
 	steps, _ := json.Marshal(c.stepList())
 	finish := finishOf(c.status)
 	resp := llm.Response{
-		Turn:     llm.Turn{Role: llm.RoleModel, Content: reply, Native: &llm.Native{Provider: Name, Data: steps}},
+		Turn:     llm.Turn{Role: llm.RoleModel, Content: reply, Native: &llm.Native{Provider: c.provider, Data: steps}},
 		Markdown: md, Finish: finish, Usage: c.usage,
 	}
 	seen := map[string]bool{}

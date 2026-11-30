@@ -31,7 +31,7 @@ func TestLiveDescribe(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = storage.Close() })
 	h := &harness{t: t, host: &host{storage: storage, allowed: map[string]bool{chat: true}, services: map[string]any{}}, inv: &invocation{files: map[string][]byte{}}}
-	provider, err := gemini.New(gemini.Config{APIKey: key, BaseURL: os.Getenv("OTOGI_GEMINI_BASE_URL"), Recorder: h.host, Logger: slog.New(slog.DiscardHandler)})
+	provider, err := gemini.New(gemini.Config{Name: "gemini", APIKey: key, BaseURL: os.Getenv("OTOGI_GEMINI_BASE_URL"), Recorder: h.host, Logger: slog.New(slog.DiscardHandler)})
 	if err != nil {
 		t.Fatal(err)
 	}

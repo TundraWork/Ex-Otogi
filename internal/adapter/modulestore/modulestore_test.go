@@ -3,9 +3,13 @@ package modulestore
 import (
 	"context"
 	"fmt"
+	"io/fs"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
+
+	"github.com/pressly/goose/v3"
 
 	"github.com/TundraWork/Ex-Otogi/pkg/otogi"
 )
@@ -188,5 +192,62 @@ func TestSecrets(t *testing.T) {
 	}
 	if got, err := s.Secrets(ctx); err != nil || !slices.Equal(got, want[1:]) {
 		t.Fatalf("after delete: %+v, %v", got, err)
+	}
+}
+
+// Every revision of the llm section saved with one Gemini provider names
+// it gemini once migrated, keeping who saved it and when; nothing else
+// changes: other sections and modules, and settings already of the new
+// shape, even with a provider named api_key.
+func TestMigrationNamesTheOneGeminiProvider(t *testing.T) {
+	ctx := context.Background()
+	db, err := openSQLite(filepath.Join(t.TempDir(), "modules.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	sub, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.UpTo(ctx, 7); err != nil {
+		t.Fatal(err)
+	}
+	rows := []struct {
+		module   string
+		revision int
+		saved    string
+		migrated string
+	}{
+		{"system:llm", 1, `{"gemini":{"api_key":"${K}"}}`, `{"gemini":{"gemini":{"api_key":"${K}"}}}`},
+		{"system:llm", 2, `{"gemini":{"api_key":"${K}","base_url":"https://g.test"},"openai":{"deepseek":{"base_url":"https://d.test","api_key":"${D}"}}}`,
+			`{"gemini":{"gemini":{"api_key":"${K}","base_url":"https://g.test"}},"openai":{"deepseek":{"base_url":"https://d.test","api_key":"${D}"}}}`},
+		{"system:llm", 3, `{"openai":{"deepseek":{"base_url":"https://d.test","api_key":"${D}"}}}`, `{"openai":{"deepseek":{"base_url":"https://d.test","api_key":"${D}"}}}`},
+		{"system:llm", 4, `{"gemini":{"api_key":{"api_key":"${K}"}}}`, `{"gemini":{"api_key":{"api_key":"${K}"}}}`},
+		{"system:general", 1, `{"gemini":{"api_key":"${K}"}}`, `{"gemini":{"api_key":"${K}"}}`},
+		{"chat", 1, `{"gemini":{"api_key":"${K}"}}`, `{"gemini":{"api_key":"${K}"}}`},
+	}
+	for _, r := range rows {
+		if _, err := db.ExecContext(ctx, "INSERT INTO module_settings (module, revision, enabled, settings, by, at) VALUES (?, ?, false, ?, 'Tundra', ?)",
+			r.module, r.revision, r.saved, 1000+r.revision); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rows {
+		var settings, by string
+		var at int64
+		if err := db.QueryRowContext(ctx, "SELECT settings, by, at FROM module_settings WHERE module = ? AND revision = ?", r.module, r.revision).Scan(&settings, &by, &at); err != nil {
+			t.Fatal(err)
+		}
+		if settings != r.migrated || by != "Tundra" || at != int64(1000+r.revision) {
+			t.Errorf("%s %d: %s by %s at %d, want %s", r.module, r.revision, settings, by, at, r.migrated)
+		}
 	}
 }

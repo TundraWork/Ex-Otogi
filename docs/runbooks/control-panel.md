@@ -78,7 +78,7 @@ A chat profile's name cannot be changed once saved: it names the profile's allow
 The settings outside modules are in four sections, saved, reviewed, and restored like a module's (Settings in the panel; `/api/system/general`, `/api/system/llm`, `/api/system/accounts`, and `/api/system/process` from the server). Two apply while the bot runs:
 
 - General: the operators, the command prefixes, how long the event log is kept, and the log level. Each applies the moment it is saved; no module restarts.
-- Language models: the Gemini provider and the OpenAI-compatible services such as DeepSeek, each with its address and its API key as a secret. Saving rebuilds the providers and restarts the modules that use one, which the answer's record (`system.reconfigured`) names; their next request goes to the new address with the new key. If a provider or one of those modules does not build with the new settings (a module names a provider that is gone, a key is set nowhere), nothing changes and the answer says why.
+- Language models: the Gemini providers and the OpenAI-compatible services such as DeepSeek, each with its address and its API key as a secret. Saving rebuilds the providers and restarts the modules that use one, which the answer's record (`system.reconfigured`) names; their next request goes to the new address with the new key. If a provider or one of those modules does not build with the new settings (a module names a provider that is gone, a key is set nowhere), nothing changes and the answer says why.
 
 Under the language model settings, Models lists each provider's models, fetched only when Fetch models is pressed: the bot asks the provider (Gemini's model list, or `<base_url>/models` for an OpenAI-compatible service) with the provider's own address and key, and keeps the list, with when and by whom it was fetched, until the next fetch. A fetch that fails says why (the provider's HTTP status and message, such as a wrong key or a proxy with no model list) and keeps the list from before. Each fetch is in the event log as `llm.models`, with the list or the failure. Removing a provider, or renaming it, deletes its list. From the server: `curl http://127.0.0.1:8090/api/system/llm/providers`, and `curl -X POST http://127.0.0.1:8090/api/system/llm/providers/deepseek/models` to fetch.
 
@@ -101,7 +101,7 @@ From the server, with the `ETag` of the settings being replaced:
 curl -i http://127.0.0.1:8090/api/system/llm/settings        # the settings, their schema, and the ETag
 curl -X PUT http://127.0.0.1:8090/api/system/llm/settings -H 'If-Match: "1"' \
   -H 'Content-Type: application/json' \
-  -d '{"gemini": {"api_key": "${OTOGI_GEMINI_API_KEY}"}, "openai": {"deepseek": {"base_url": "https://api.deepseek.com", "api_key": "${OTOGI_DEEPSEEK_API_KEY}"}}}'
+  -d '{"gemini": {"gemini": {"api_key": "${OTOGI_GEMINI_API_KEY}"}}, "openai": {"deepseek": {"base_url": "https://api.deepseek.com", "api_key": "${OTOGI_DEEPSEEK_API_KEY}"}}}'
 ```
 
 ## The bot does not start after a settings change

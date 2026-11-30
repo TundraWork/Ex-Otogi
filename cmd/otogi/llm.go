@@ -16,10 +16,10 @@ import (
 )
 
 // llmSettings is the language model providers modules can use, the
-// system:llm section. Each provider is optional; a module names the one it
-// uses.
+// system:llm section, each under the name a module uses it by: a name is of
+// one provider, Gemini or OpenAI-compatible.
 type llmSettings struct {
-	Gemini *geminiSettings           `json:"gemini,omitempty" doc:"Google Gemini, which modules name gemini."`
+	Gemini map[string]geminiSettings `json:"gemini,omitempty" doc:"Google Gemini, each under the provider name modules use: lowercase letters, digits, - and _. One key each: a free-tier key and a paid one are two providers, which media's steps can try in turn. Google may use what the free tier is sent to improve its products: see Language model data in docs/security.md."`
 	OpenAI map[string]openAISettings `json:"openai,omitempty" doc:"Services that speak the OpenAI Chat Completions API, such as DeepSeek, each under the provider name modules use: lowercase letters, digits, - and _."`
 }
 
@@ -39,15 +39,21 @@ var providerName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 // validate checks what the schema cannot say: the names and the addresses.
 func (c llmSettings) validate() []error {
 	var errs []error
-	if g := c.Gemini; g != nil && g.BaseURL != "" && !httpURL(g.BaseURL) {
-		errs = append(errs, &otogi.SettingError{Path: "gemini.base_url", Err: fmt.Errorf("%q: want an absolute http(s) URL", g.BaseURL)})
+	badName := errors.New("want a name of lowercase letters, digits, - and _")
+	for _, name := range slices.Sorted(maps.Keys(c.Gemini)) {
+		if !providerName.MatchString(name) {
+			errs = append(errs, &otogi.SettingError{Path: "gemini." + name, Err: badName})
+		}
+		if g := c.Gemini[name]; g.BaseURL != "" && !httpURL(g.BaseURL) {
+			errs = append(errs, &otogi.SettingError{Path: "gemini." + name + ".base_url", Err: fmt.Errorf("%q: want an absolute http(s) URL", g.BaseURL)})
+		}
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.OpenAI)) {
-		switch {
+		switch _, inGemini := c.Gemini[name]; {
 		case !providerName.MatchString(name):
-			errs = append(errs, &otogi.SettingError{Path: "openai." + name, Err: errors.New("want a name of lowercase letters, digits, - and _")})
-		case name == gemini.Name:
-			errs = append(errs, &otogi.SettingError{Path: "openai." + name, Err: errors.New("the name is the Gemini provider's")})
+			errs = append(errs, &otogi.SettingError{Path: "openai." + name, Err: badName})
+		case inGemini:
+			errs = append(errs, &otogi.SettingError{Path: "openai." + name, Err: errors.New("a Gemini provider has the name")})
 		}
 		if o := c.OpenAI[name]; !httpURL(o.BaseURL) {
 			errs = append(errs, &otogi.SettingError{Path: "openai." + name + ".base_url", Err: fmt.Errorf("%q: want an absolute http(s) URL", o.BaseURL)})
@@ -66,16 +72,17 @@ func httpURL(s string) bool {
 // the keys secret holds. It does no I/O.
 func buildProviders(c llmSettings, secret func(name string) (string, bool), recorder otogi.Recorder, log *slog.Logger) (map[string]llm.Provider, error) {
 	providers := map[string]llm.Provider{}
-	if g := c.Gemini; g != nil {
+	for _, name := range slices.Sorted(maps.Keys(c.Gemini)) {
+		g := c.Gemini[name]
 		key, err := g.APIKey.Resolve(secret)
 		if err != nil {
-			return nil, &otogi.SettingError{Path: "gemini.api_key", Err: err}
+			return nil, &otogi.SettingError{Path: "gemini." + name + ".api_key", Err: err}
 		}
-		p, err := gemini.New(gemini.Config{APIKey: key, BaseURL: g.BaseURL, Recorder: recorder, Logger: log.With("component", "llm:"+gemini.Name)})
+		p, err := gemini.New(gemini.Config{Name: name, APIKey: key, BaseURL: g.BaseURL, Recorder: recorder, Logger: log.With("component", "llm:"+name)})
 		if err != nil {
-			return nil, fmt.Errorf("gemini: %w", err)
+			return nil, fmt.Errorf("gemini.%s: %w", name, err)
 		}
-		providers[gemini.Name] = p
+		providers[name] = p
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.OpenAI)) {
 		o := c.OpenAI[name]
