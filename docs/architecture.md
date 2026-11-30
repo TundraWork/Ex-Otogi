@@ -28,7 +28,7 @@ Modules that use language models depend only on `pkg/llm`: `Provider.Generate` t
 
 ## Decisions
 
-Modules that ask yes/no questions about a conversation depend only on `pkg/decision`. The decision module (`modules/decision`) provides `decision.Service`, answered by the decision model of the provider its settings name: a `decision.Provider`, such as TypeSafe's (`internal/adapter/typesafe`), built from the `models` section and found by name as language model providers are; a module that asks lists it in `Requires` and looks it up with `otogi.Lookup[decision.Decider]`. The decision module records every request, attributed to the asking module and its event through `otogi.WorkFrom(ctx)`. The chat module asks for agents with `judge` settings: whether a group message no trigger caught is addressed to the agent.
+Modules that ask yes/no questions about a conversation depend only on `pkg/decision`. The decision module (`modules/decision`) provides `decision.Service`, answered by the decision models its settings name, tried in order, each of a `decision.Provider`, such as TypeSafe's (`internal/adapter/typesafe`), built from the `models` section and found by name as language model providers are; a module that asks lists it in `Requires` and looks it up with `otogi.Lookup[decision.Decider]`. The decision module records every request, attributed to the asking module and its event through `otogi.WorkFrom(ctx)`. The chat module asks for agents with `judge` settings: whether a group message no trigger caught is addressed to the agent.
 
 ## Platform types stay in their adapter
 

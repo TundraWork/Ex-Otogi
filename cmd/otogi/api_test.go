@@ -249,8 +249,9 @@ func TestRefusedSettingsNameTheirFields(t *testing.T) {
 		{"/api/modules/safety/settings", `{"sticker": "` + notImage + `"}`, []string{"sticker"}},
 		{"/api/modules/todou/settings", `{"cli": "todou", "agents": {"Main": {"server": "https://todou.test", "token": "${OTOGI_TEST_UNSET}"}}}`, []string{"agents.Main"}},
 		{"/api/modules/todou/settings", `{"cli": "todou", "agents": {"main": {"server": "https://todou.test", "token": "${OTOGI_TEST_UNSET}"}}}`, []string{"agents.main.token"}},
-		{"/api/modules/decision/settings", `{"provider": "nowhere", "model": "jev-latest"}`, []string{"provider"}},
-		{"/api/modules/decision/settings", `{"provider": "", "model": ""}`, []string{"model", "provider"}},
+		{"/api/modules/decision/settings", `{"steps": [{"provider": "nowhere", "model": "jev-latest"}]}`, []string{"steps[0].provider"}},
+		{"/api/modules/decision/settings", `{"steps": [{"provider": "", "model": ""}]}`, []string{"steps[0].model", "steps[0].provider"}},
+		{"/api/modules/decision/settings", `{"steps": []}`, []string{"steps"}},
 		{"/api/system/models/settings", `{"typesafe": {"ts": {"api_key": "${OTOGI_TEST_UNSET}"}}}`, []string{"typesafe.ts.api_key"}},
 		{"/api/system/models/settings", `{"gemini": {"main": {"api_key": "${OTOGI_TEST_GEMINI_KEY}"}}, "typesafe": {"main": {"api_key": "${OTOGI_TEST_GEMINI_KEY}", "base_url": "typesafe.test"}}}`,
 			[]string{"typesafe.main", "typesafe.main.base_url"}},
@@ -408,7 +409,7 @@ func TestSecretsAPI(t *testing.T) {
 	contains("settings referring to a secret set nowhere", do("PUT", "/api/system/models/settings", `"0"`, settings, 422), "OTOGI_TEST_JEV_KEY")
 	contains("a secret nothing uses yet", do("PUT", "/api/secrets/OTOGI_TEST_JEV_KEY", "", `{"value": "value-first"}`, 200), `"restarted":[]`)
 	do("PUT", "/api/system/models/settings", `"0"`, settings, 200)
-	do("PUT", "/api/modules/decision/settings", `"0"`, `{"provider": "ts", "model": "jev-latest"}`, 200)
+	do("PUT", "/api/modules/decision/settings", `"0"`, `{"steps": [{"provider": "ts", "model": "jev-latest"}]}`, 200)
 	do("PATCH", "/api/modules/decision", "", `{"enabled": true}`, 200)
 	contains("a secret a running module uses", do("PUT", "/api/secrets/OTOGI_TEST_JEV_KEY", "", `{"value": "value-second"}`, 200), `"restarted":["decision"]`)
 	contains("secrets", do("GET", "/api/secrets", "", "", 200), `"name":"OTOGI_TEST_JEV_KEY","source":"panel","by":"management API","at":"`, `"references":["system:models"]`)

@@ -163,7 +163,7 @@ func TestModuleSettingsValidation(t *testing.T) {
 		"chat":      {`{"profiles": [{"name": "Luna", "provider": "gemini", "model": "m", "temperature": 3}], "colour": "red"}`, "profiles[0].temperature;unexpected property", ""},
 		"todou":     {`{"cli": "todou", "agents": {"neptune": {"server": "https://todou.test", "token": "todou_pat_x"}}}`, "agents.neptune.token", "todou_pat_x"},
 		"reminders": {`{"max_delay": "soon"}`, "max_delay", ""},
-		"decision":  {`{"provider": "", "model": "jev-latest", "timeout": "soon"}`, "provider;timeout", ""},
+		"decision":  {`{"steps": [{"provider": "", "model": "jev-latest"}], "timeout": "soon"}`, "steps[0].provider;timeout", ""},
 		"media":     {`{"steps": [{"provider": "gemini", "model": "", "thinking": "max"}]}`, "steps[0].model;steps[0].thinking", ""},
 	} {
 		_, err := s.save(ctx, module, 0, nil, json.RawMessage(c.settings), "x")

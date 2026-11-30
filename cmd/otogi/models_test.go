@@ -89,7 +89,7 @@ func TestJevSettingsStillServe(t *testing.T) {
 		!strings.Contains(body, `"typesafe":{"typesafe":{"api_key":"${OTOGI_TEST_JEV_KEY}"}}`) {
 		t.Fatalf("models settings: %s", body)
 	}
-	if _, body := do("GET", "/api/modules/decision/settings", "", "", 200); !strings.Contains(body, `"settings":{"provider":"typesafe","model":"jev-1.14.0"}`) {
+	if _, body := do("GET", "/api/modules/decision/settings", "", "", 200); !strings.Contains(body, `"settings":{"steps":[{"provider":"typesafe","model":"jev-1.14.0"}]}`) {
 		t.Fatalf("decision settings: %s", body)
 	}
 	// The harness starts no modules: the decision module builds with the

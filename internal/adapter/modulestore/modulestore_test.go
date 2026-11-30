@@ -356,8 +356,8 @@ func TestMigrationMovesJevToTheModelsSection(t *testing.T) {
 	}
 	got = revisionsOf(t, db, "decision")
 	want = []string{
-		`1 true {"provider":"typesafe","model":"jev-1.14.0","timeout":"3s"} Tundra`,
-		`2 true {"provider":"typesafe","model":"jev-latest"} Tundra`,
+		`1 true {"steps":[{"provider":"typesafe","model":"jev-1.14.0"}],"timeout":"3s"} Tundra`,
+		`2 true {"steps":[{"provider":"typesafe","model":"jev-latest"}]} Tundra`,
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("decision =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
@@ -390,7 +390,7 @@ func TestMigrationAddsTheProviderOnlyWhenItCan(t *testing.T) {
 			{"system:llm", 1, false, `{"openai":{"typesafe":{"base_url":"https://t.test","api_key":"${D}"}}}`},
 			{"decision", 1, true, `{"jev":{"api_key":"${T}"}}`},
 		}, []string{`1 false {"openai":{"typesafe":{"base_url":"https://t.test","api_key":"${D}"}}} Tundra`}},
-		{"already the new shape", []savedRevision{{"decision", 1, true, `{"provider":"gemini","model":"gemini-decision-1"}`}}, nil},
+		{"already the new shape", []savedRevision{{"decision", 1, true, `{"steps":[{"provider":"gemini","model":"gemini-decision-1"}]}`}}, nil},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			db, provider := migrateTo8(t)
@@ -402,7 +402,7 @@ func TestMigrationAddsTheProviderOnlyWhenItCan(t *testing.T) {
 				t.Errorf("system:models = %v, want %v", got, c.models)
 			}
 			decision := revisionsOf(t, db, "decision")
-			if want := `{"provider":"`; len(decision) != 1 || !strings.Contains(decision[0], want) {
+			if want := `{"steps":[{"provider":"`; len(decision) != 1 || !strings.Contains(decision[0], want) {
 				t.Errorf("decision = %v", decision)
 			}
 		})

@@ -19,9 +19,9 @@ management:
 #   - Settings, General (/api/system/general): the operators, the command
 #     prefixes, how long the event log is kept, and the log level, which apply
 #     at once.
-#   - Settings, Language models (/api/system/llm): the Gemini provider and
-#     the OpenAI-compatible services, with their API keys as secrets, which
-#     apply at once.
+#   - Settings, Models (/api/system/models): the Gemini providers, the
+#     OpenAI-compatible services, and TypeSafe, with their API keys as
+#     secrets, which apply at once.
 #   - Settings, Accounts (/api/system/accounts): the Telegram accounts and the
 #     QQ bots, with app_hash and app_secret as secrets. Saved there, they
 #     apply at the next start; a new Telegram account is logged in with

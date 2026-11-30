@@ -390,7 +390,7 @@ func liveDecisions(t *testing.T, timeout time.Duration) *decisionmodule.Module {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dm, err := decisionmodule.New(decisionmodule.Config{Provider: "typesafe", Model: "jev-latest", Timeout: otogi.Duration(timeout)},
+	dm, err := decisionmodule.New(decisionmodule.Config{Steps: []decisionmodule.Step{{Provider: "typesafe", Model: "jev-latest"}}, Timeout: otogi.Duration(timeout)},
 		func(string) (decision.Provider, error) { return p, nil })
 	if err != nil {
 		t.Fatal(err)

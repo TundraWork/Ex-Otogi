@@ -5,7 +5,7 @@
 --
 -- module_settings is append-only, and this, like 00008, rewrites revisions
 -- already saved: every revision of the section takes its new name, and
--- every revision of the decision module that has jev names the provider,
+-- every revision of the decision module that has jev asks the provider,
 -- so that one restored in the panel or by otogi settings revert can be
 -- read. A revision's by and at stay as they were.
 
@@ -55,15 +55,17 @@ WHERE d.enabled
       SELECT 1 FROM m
       WHERE json_type(m.settings, '$.gemini.typesafe') IS NOT NULL OR json_type(m.settings, '$.openai.typesafe') IS NOT NULL);
 
--- 3. Every revision of the decision module that has jev names the provider,
--- with jev's model (jev-latest, its default, when unset) and its timeout
--- when set.
+-- 3. Every revision of the decision module that has jev has one step, the
+-- provider with jev's model (jev-latest, its default, when unset), and
+-- jev's timeout when set.
 UPDATE module_settings
 SET settings = CASE
     WHEN COALESCE(json_extract(settings, '$.jev.timeout'), '') = '' THEN
-        json_object('provider', 'typesafe', 'model', COALESCE(NULLIF(json_extract(settings, '$.jev.model'), ''), 'jev-latest'))
+        json_object('steps', json_array(json_object('provider', 'typesafe',
+            'model', COALESCE(NULLIF(json_extract(settings, '$.jev.model'), ''), 'jev-latest'))))
     ELSE
-        json_object('provider', 'typesafe', 'model', COALESCE(NULLIF(json_extract(settings, '$.jev.model'), ''), 'jev-latest'),
+        json_object('steps', json_array(json_object('provider', 'typesafe',
+            'model', COALESCE(NULLIF(json_extract(settings, '$.jev.model'), ''), 'jev-latest'))),
                     'timeout', json_extract(settings, '$.jev.timeout'))
 END
 WHERE module = 'decision' AND json_type(settings, '$.jev') = 'object';
