@@ -17,8 +17,8 @@ import (
 )
 
 // The tools agents get: a video's details, looked up as the cards look
-// videos up, and its subtitles, through yt-dlp, when the module has it and
-// a login.
+// videos up; a search for videos, through bpi-go; and a video's subtitles,
+// through yt-dlp, when the module has it and a login.
 
 // videoParam is the parameter that names a video, the same in each tool.
 const videoParam = `"video": {"type": "string", "description": "the video: its BV ID (BV1xx411c7mD), its av number (av170001), or a link to it, bilibili.com/video/… or a b23.tv share link"}`
@@ -28,7 +28,11 @@ func (m *Module) tools() []llm.Tool {
 		Name:        "bilibili_video",
 		Description: "Look up a Bilibili video: its title, uploader, when it was published, length, description, counts, and parts.",
 		Parameters:  json.RawMessage(`{"type": "object", "properties": {` + videoParam + `}, "required": ["video"]}`),
-	}, m.videoTool)}
+	}, m.videoTool), llm.NewTool(llm.Function{
+		Name:        "bilibili_search",
+		Description: "Search Bilibili for videos by keywords or a title, such as the title of a video shared as a QQ mini-program, which comes without a link. Best match first: each video's BV ID, title, uploader, when it was published, length, and views.",
+		Parameters:  json.RawMessage(`{"type": "object", "properties": {"query": {"type": "string", "description": "keywords, or a video's title"}}, "required": ["query"]}`),
+	}, m.searchTool)}
 	if m.subtitles != nil {
 		tools = append(tools, llm.NewTool(llm.Function{
 			Name:        "bilibili_subtitles",
@@ -133,6 +137,45 @@ func (m *Module) videoTool(ctx context.Context, _ otogi.Event, args json.RawMess
 		if len(v.Pages) > maxParts {
 			out.AllParts = len(v.Pages)
 		}
+	}
+	return out, nil
+}
+
+type searchAnswer struct {
+	Query  string      `json:"query"`
+	Videos []hitAnswer `json:"videos"`
+	Note   string      `json:"note,omitempty"`
+}
+
+type hitAnswer struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Uploader  string `json:"uploader"`
+	Published string `json:"published"`
+	Length    string `json:"length"`
+	Views     uint64 `json:"views"`
+}
+
+func (m *Module) searchTool(ctx context.Context, _ otogi.Event, args json.RawMessage) (any, error) {
+	var in struct{ Query string }
+	if err := json.Unmarshal(args, &in); err != nil {
+		return nil, fmt.Errorf("arguments: %w", err)
+	}
+	query := strings.TrimSpace(in.Query)
+	if query == "" {
+		return nil, errors.New("query: give keywords or a title to search for")
+	}
+	hits, err := searchVideos(ctx, m.search, query)
+	if err != nil {
+		return nil, err
+	}
+	out := searchAnswer{Query: query, Videos: []hitAnswer{}}
+	for _, h := range hits[:min(len(hits), m.maxResults)] {
+		out.Videos = append(out.Videos, hitAnswer{ID: h.ID, Title: h.Title, Uploader: h.Uploader,
+			Published: time.Unix(h.Published, 0).In(china).Format("2006-01-02 15:04") + " (UTC+8)", Length: h.Length, Views: h.Views})
+	}
+	if len(out.Videos) == 0 {
+		out.Note = "no videos found"
 	}
 	return out, nil
 }

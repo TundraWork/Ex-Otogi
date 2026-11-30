@@ -3,6 +3,7 @@ module github.com/TundraWork/Ex-Otogi
 go 1.27.0
 
 require (
+	github.com/Yuelioi/bpi-go v0.3.1
 	github.com/chromedp/cdproto v0.159.0
 	github.com/chromedp/chromedp v0.23.0
 	github.com/coder/websocket v1.8.15

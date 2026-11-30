@@ -237,8 +237,8 @@ func TestConfig(t *testing.T) {
 		}
 	}
 	m, err := New(Config{}, nil)
-	if err != nil || m.render != nil || m.subtitles != nil {
-		t.Fatalf("no settings: %v; render %v, subtitles %v", err, m.render != nil, m.subtitles)
+	if err != nil || m.render != nil || m.subtitles != nil || m.search == nil || m.maxResults != 10 {
+		t.Fatalf("no settings: %v; render %v, subtitles %v, search %v, max results %d", err, m.render != nil, m.subtitles, m.search, m.maxResults)
 	}
 }
 
@@ -269,7 +269,7 @@ func TestSchemaDefaultsAreTheDefaults(t *testing.T) {
 	t.Parallel()
 	m, _, _ := newTestModule(t, nil)
 	typed, err := New(settingstest.WithDefaults(t, Config{}), nil)
-	if err != nil || typed.maxVideos != m.maxVideos || typed.maxSubtitle != m.maxSubtitle {
-		t.Fatalf("schema defaults give %d, %d (%v), unset fields %d, %d", typed.maxVideos, typed.maxSubtitle, err, m.maxVideos, m.maxSubtitle)
+	if err != nil || typed.maxVideos != m.maxVideos || typed.maxSubtitle != m.maxSubtitle || typed.maxResults != m.maxResults {
+		t.Fatalf("schema defaults give %d, %d, %d (%v), unset fields %d, %d, %d", typed.maxVideos, typed.maxSubtitle, typed.maxResults, err, m.maxVideos, m.maxSubtitle, m.maxResults)
 	}
 }

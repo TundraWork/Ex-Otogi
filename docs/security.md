@@ -57,3 +57,5 @@ The bilibili module draws cards with chrome-headless-shell running without its s
 ## Dependencies
 
 Prefer mature, actively maintained, widely used libraries over our own implementations; size alone is not a reason to avoid one. Run `govulncheck` when upgrading dependencies or before tagging a release, and fix reachable vulnerabilities.
+
+The bilibili module's search goes through [bpi-go](https://github.com/Yuelioi/bpi-go), a young library with one maintainer: Bilibili wants its search requests signed, and this repository does not implement Bilibili's signing. Only its `client` and `search` packages are imported, which bring in its `internal/sign` and `internal/bpierr` and nothing outside the standard library. As of v0.3.1 they send only to `api.bilibili.com` and `s.search.bilibili.com`, carry no login, read no files or environment variables, and keep the cookies Bilibili sets in memory for the module's life. Read those packages again before upgrading it.

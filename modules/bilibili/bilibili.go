@@ -1,8 +1,8 @@
 // Package bilibili answers Bilibili video links in allowlisted chats with a
 // card: an image of the video's cover, title, uploader, counters, honors,
 // and description, drawn from an HTML template by chrome-headless-shell.
-// It also offers agents tools: a video's details, and with yt-dlp and a
-// Bilibili login, its subtitles.
+// It also offers agents tools: a video's details, a search for videos, and
+// with yt-dlp and a Bilibili login, a video's subtitles.
 package bilibili
 
 import (
@@ -25,13 +25,16 @@ type Config struct {
 	YtDlp            string       `json:"yt_dlp,omitempty" doc:"The path of yt-dlp (its single-file build, yt-dlp_linux, needs no Python), which reads subtitles for the bilibili_subtitles tool. Agents get that tool only with this and sessdata set. When subtitles start failing, update yt-dlp first."`
 	SessData         otogi.Secret `json:"sessdata,omitempty" doc:"A Bilibili login, the SESSDATA cookie of a browser logged in to bilibili.com, for subtitles; set the secret in the control panel. It lasts about half a year, and ends sooner if the login is logged out."`
 	MaxSubtitleChars int          `json:"max_subtitle_chars,omitempty" minimum:"1" default:"15000" doc:"The most characters of a video's subtitles the bilibili_subtitles tool gives an agent; the rest is cut. 15000 is about an hour of Chinese speech. What a tool gives stays in the thread, sent again with each turn after."`
+	MaxSearchResults int          `json:"max_search_results,omitempty" minimum:"1" maximum:"20" default:"10" doc:"The most videos the bilibili_search tool gives an agent, best match first, of the 20 Bilibili finds a page. What a tool gives stays in the thread, sent again with each turn after."`
 }
 
 // Module is the bilibili module.
 type Module struct {
 	maxVideos   int
 	maxSubtitle int
+	maxResults  int
 	api         *client
+	search      videoSearch
 	render      func(context.Context, card) ([]byte, error) // nil without Chrome: cards in words
 	subtitles   *ytDlp                                      // nil without yt-dlp and a login: no subtitles tool
 	host        otogi.Host
@@ -47,10 +50,20 @@ func New(cfg Config, secret func(name string) (string, bool)) (*Module, error) {
 	if cfg.MaxSubtitleChars == 0 {
 		cfg.MaxSubtitleChars = 15000
 	}
+	if cfg.MaxSearchResults == 0 {
+		cfg.MaxSearchResults = 10
+	}
+	hc := &http.Client{Timeout: 20 * time.Second}
+	vs, err := newVideoSearch(hc)
+	if err != nil {
+		return nil, fmt.Errorf("bilibili search: %w", err)
+	}
 	m := &Module{
 		maxVideos:   cfg.MaxVideos,
 		maxSubtitle: cfg.MaxSubtitleChars,
-		api:         &client{api: "https://api.bilibili.com", http: &http.Client{Timeout: 20 * time.Second}, now: time.Now},
+		maxResults:  cfg.MaxSearchResults,
+		api:         &client{api: "https://api.bilibili.com", http: hc, now: time.Now},
+		search:      vs,
 		now:         time.Now,
 	}
 	var errs []error
@@ -69,7 +82,6 @@ func New(cfg Config, secret func(name string) (string, bool)) (*Module, error) {
 	}
 	var sessdata string
 	if cfg.SessData != "" {
-		var err error
 		if sessdata, err = cfg.SessData.Resolve(secret); err != nil {
 			errs = append(errs, &otogi.SettingError{Path: "sessdata", Err: err})
 		}
