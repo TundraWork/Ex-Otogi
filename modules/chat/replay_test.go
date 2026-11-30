@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TundraWork/Ex-Otogi/internal/adapter/typesafe"
 	decisionmodule "github.com/TundraWork/Ex-Otogi/modules/decision"
 	"github.com/TundraWork/Ex-Otogi/pkg/decision"
 	"github.com/TundraWork/Ex-Otogi/pkg/llm"
@@ -76,10 +77,7 @@ func TestReplayWake(t *testing.T) {
 		t.Skip("OTOGI_CHAT_REPLAY or OTOGI_TYPESAFE_API_KEY is not set")
 	}
 	lines := readReplay(t, file)
-	dm, err := decisionmodule.New(decisionmodule.Config{Jev: &decisionmodule.JevConfig{APIKey: "${OTOGI_TYPESAFE_API_KEY}", Timeout: otogi.Duration(30 * time.Second)}}, os.LookupEnv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	dm := liveDecisions(t, 30*time.Second)
 	dh := &decisionHost{services: map[string]any{}}
 	if err := dm.Start(context.Background(), dh); err != nil {
 		t.Fatal(err)
@@ -157,10 +155,7 @@ func TestReplayFollow(t *testing.T) {
 		t.Skip("OTOGI_CHAT_REPLAY or OTOGI_TYPESAFE_API_KEY is not set")
 	}
 	lines := readReplay(t, file)
-	dm, err := decisionmodule.New(decisionmodule.Config{Jev: &decisionmodule.JevConfig{APIKey: "${OTOGI_TYPESAFE_API_KEY}", Timeout: otogi.Duration(30 * time.Second)}}, os.LookupEnv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	dm := liveDecisions(t, 30*time.Second)
 	dh := &decisionHost{services: map[string]any{}}
 	if err := dm.Start(context.Background(), dh); err != nil {
 		t.Fatal(err)
@@ -246,10 +241,7 @@ func TestReplayChime(t *testing.T) {
 		t.Skip("OTOGI_CHAT_REPLAY or OTOGI_TYPESAFE_API_KEY is not set")
 	}
 	lines := readReplay(t, file)
-	dm, err := decisionmodule.New(decisionmodule.Config{Jev: &decisionmodule.JevConfig{APIKey: "${OTOGI_TYPESAFE_API_KEY}", Timeout: otogi.Duration(30 * time.Second)}}, os.LookupEnv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	dm := liveDecisions(t, 30*time.Second)
 	dh := &decisionHost{services: map[string]any{}}
 	if err := dm.Start(context.Background(), dh); err != nil {
 		t.Fatal(err)
@@ -387,4 +379,21 @@ func oneLine(s string) string {
 		return string(r[:80]) + "…"
 	}
 	return s
+}
+
+// liveDecisions is the decision module asking TypeSafe's Jev with the key
+// in OTOGI_TYPESAFE_API_KEY, for the tests that replay chats against it; a
+// zero timeout is the module's default.
+func liveDecisions(t *testing.T, timeout time.Duration) *decisionmodule.Module {
+	t.Helper()
+	p, err := typesafe.New(typesafe.Config{Name: "typesafe", APIKey: os.Getenv("OTOGI_TYPESAFE_API_KEY")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dm, err := decisionmodule.New(decisionmodule.Config{Provider: "typesafe", Model: "jev-latest", Timeout: otogi.Duration(timeout)},
+		func(string) (decision.Provider, error) { return p, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dm
 }

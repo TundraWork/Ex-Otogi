@@ -93,7 +93,7 @@ const modules: Record<string, ModuleMeta> = {
   },
   decision: {
     title: "Decisions",
-    about: "Yes/no judgments about a conversation, by TypeSafe Jev, for other modules to ask.",
+    about: "Yes/no judgments about a conversation, by the decision model chosen here, for other modules to ask.",
     icon: Scale,
     tone: "violet",
   },

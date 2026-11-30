@@ -387,7 +387,7 @@ func TestAModuleLeftOutForASecretStartsWhenTheSecretIsSet(t *testing.T) {
 	}
 	for _, r := range []modulestore.SettingsRevision{
 		{Module: "notes", Revision: 1, Enabled: true, Settings: json.RawMessage(`{}`)},
-		{Module: "decision", Revision: 1, Enabled: true, Settings: json.RawMessage(`{"jev": {"api_key": "${OTOGI_TEST_GONE_KEY}"}}`)},
+		{Module: "bilibili", Revision: 1, Enabled: true, Settings: json.RawMessage(`{"sessdata": "${OTOGI_TEST_GONE_KEY}"}`)},
 	} {
 		if err := storage.AddSettings(ctx, r); err != nil {
 			t.Fatal(err)
@@ -401,28 +401,28 @@ func TestAModuleLeftOutForASecretStartsWhenTheSecretIsSet(t *testing.T) {
 		p.do(t, "POST", "/api/shutdown", "", "", 202)
 		<-p.done
 	}()
-	decision := func() management.Module {
+	bilibili := func() management.Module {
 		t.Helper()
 		var list []management.Module
 		if err := json.Unmarshal([]byte(p.do(t, "GET", "/api/modules", "", "", 200)), &list); err != nil {
 			t.Fatal(err)
 		}
 		for _, m := range list {
-			if m.ID == "decision" {
+			if m.ID == "bilibili" {
 				return m
 			}
 		}
-		t.Fatal("no decision module")
+		t.Fatal("no bilibili module")
 		return management.Module{}
 	}
-	if m := decision(); m.Running || !strings.Contains(m.Problem, "OTOGI_TEST_GONE_KEY") {
-		t.Fatalf("decision at the start: %+v", m)
+	if m := bilibili(); m.Running || !strings.Contains(m.Problem, "OTOGI_TEST_GONE_KEY") {
+		t.Fatalf("bilibili at the start: %+v", m)
 	}
-	if body := p.do(t, "PUT", "/api/secrets/OTOGI_TEST_GONE_KEY", "", `{"value": "k"}`, 200); !strings.Contains(body, `"decision"`) {
-		t.Errorf("setting the secret restarted %s, want decision among them", body)
+	if body := p.do(t, "PUT", "/api/secrets/OTOGI_TEST_GONE_KEY", "", `{"value": "k"}`, 200); !strings.Contains(body, `"bilibili"`) {
+		t.Errorf("setting the secret restarted %s, want bilibili among them", body)
 	}
-	if m := decision(); !m.Running || m.Problem != "" {
-		t.Fatalf("decision after its secret was set: %+v", m)
+	if m := bilibili(); !m.Running || m.Problem != "" {
+		t.Fatalf("bilibili after its secret was set: %+v", m)
 	}
 }
 

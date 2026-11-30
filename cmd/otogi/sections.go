@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/TundraWork/Ex-Otogi/pkg/llm"
 	"github.com/TundraWork/Ex-Otogi/pkg/otogi"
 )
 
@@ -29,7 +28,7 @@ const (
 	sectionPrefix = "system:"
 
 	generalSection  otogi.ModuleID = sectionPrefix + "general"
-	llmSection      otogi.ModuleID = sectionPrefix + "llm"
+	modelsSection   otogi.ModuleID = sectionPrefix + "models"
 	accountsSection otogi.ModuleID = sectionPrefix + "accounts"
 	processSection  otogi.ModuleID = sectionPrefix + "process"
 )
@@ -50,7 +49,7 @@ type section struct {
 
 var sections = map[otogi.ModuleID]section{
 	generalSection:  sectionOf((*system).applyGeneral, nil),
-	llmSection:      sectionOf((*system).applyLLM, (*moduleSettings).builtWithProvider),
+	modelsSection:   sectionOf((*system).applyModels, (*moduleSettings).builtWithProvider),
 	accountsSection: onRestart(sectionOf(checkAccounts, nil)).keeping(accountNames...),
 	processSection:  onRestart(sectionOf(checkProcess, nil)),
 }
@@ -86,10 +85,10 @@ func sectionOf[C any](
 // read where it is used, so a saved revision applies at once.
 type system struct {
 	operators atomic.Pointer[[]string]
-	prefixes  atomic.Pointer[[]string] // the command parser's
-	keep      atomic.Int64             // the event log's retention, a time.Duration
-	level     *slog.LevelVar           // the process log's
-	providers atomic.Pointer[map[string]llm.Provider]
+	prefixes  atomic.Pointer[[]string]  // the command parser's
+	keep      atomic.Int64              // the event log's retention, a time.Duration
+	level     *slog.LevelVar            // the process log's
+	models    atomic.Pointer[providers] // what the Models section built
 
 	recorder otogi.Recorder // what providers are built with
 	log      *slog.Logger

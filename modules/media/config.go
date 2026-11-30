@@ -44,7 +44,7 @@ func (c Config) keepBytes() int64 {
 
 // Step is one model that describes media.
 type Step struct {
-	Provider string `json:"provider" minLength:"1" format:"llm-provider" doc:"A provider set in the panel under Language models, such as gemini. Use only models that see images and video: one that drops them silently, as deepseek-v4-pro does images, makes descriptions up."`
+	Provider string `json:"provider" minLength:"1" format:"llm-provider" doc:"A language model provider set in the panel under Models, such as gemini. Use only models that see images and video: one that drops them silently, as deepseek-v4-pro does images, makes descriptions up."`
 	Model    string `json:"model" minLength:"1" format:"llm-model" doc:"The provider's model ID, for example gemini-3.5-flash-lite."`
 	Thinking string `json:"thinking,omitempty" enum:"minimal,low,medium,high" format:"llm-thinking" doc:"The thinking level; empty is the model's default. minimal is enough to describe media."`
 }

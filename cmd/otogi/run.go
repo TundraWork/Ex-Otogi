@@ -91,6 +91,7 @@ func run(ctx context.Context, cfg Config, newLog func(format string) *slog.Logge
 	settings.env = moduleEnv{
 		operators: sys.operatorList,
 		llm:       sys.provider,
+		decider:   sys.decider,
 		status:    func(ctx context.Context) utility.Status { return status(ctx) },
 		commands:  func() []utility.CommandInfo { return commandsOf(k.Descriptors()) },
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/TundraWork/Ex-Otogi/internal/adapter/management"
 	"github.com/TundraWork/Ex-Otogi/internal/adapter/modulestore"
 	"github.com/TundraWork/Ex-Otogi/internal/kernel"
+	contract "github.com/TundraWork/Ex-Otogi/pkg/decision"
 	"github.com/TundraWork/Ex-Otogi/pkg/llm"
 	"github.com/TundraWork/Ex-Otogi/pkg/otogi"
 )
@@ -39,8 +40,8 @@ type moduleSettings struct {
 	// notStarted is why each module that is on is not running: see
 	// startWaiting.
 	notStarted reasons
-	// usesProvider holds the modules that asked for a language model
-	// provider while being built: see instance.
+	// usesProvider holds the modules that asked for a provider in Models,
+	// of language models or of decisions, while being built: see instance.
 	usesProvider sync.Map
 }
 
@@ -180,15 +181,20 @@ func missingService(d otogi.ModuleDescriptor, provided map[string]bool) string {
 }
 
 // instance builds a module from settings (see moduleKind.instance). Each
-// time the module asks for a language model provider while it is built, that
-// is noted under its name: those are the modules a change of the providers
-// rebuilds. A note is never taken back, so a module that no longer uses one
-// is rebuilt once more than it needs.
+// time the module asks for a provider in Models while it is built, of
+// language models or of decisions, that is noted under its name: those are
+// the modules a change of the providers rebuilds. A note is never taken
+// back, so a module that no longer uses one is rebuilt once more than it
+// needs.
 func (s *moduleSettings) instance(module otogi.ModuleID, settings []byte, env moduleEnv) (otogi.Module, error) {
-	lookup := env.llm
+	lookup, decider := env.llm, env.decider
 	env.llm = func(name string) (llm.Provider, error) {
 		s.usesProvider.Store(module, true)
 		return lookup(name)
+	}
+	env.decider = func(name string) (contract.Provider, error) {
+		s.usesProvider.Store(module, true)
+		return decider(name)
 	}
 	return s.kinds[module].instance(settings, env)
 }
@@ -267,7 +273,7 @@ func (s *moduleSettings) save(ctx context.Context, id otogi.ModuleID, base int64
 	if err := s.store.AddSettings(ctx, r); err != nil {
 		return modulestore.SettingsRevision{}, err
 	}
-	if id == llmSection {
+	if id == modelsSection {
 		s.forgetModels(ctx)
 	}
 	if !isSection {

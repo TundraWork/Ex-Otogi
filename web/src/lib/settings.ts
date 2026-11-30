@@ -16,13 +16,13 @@ export const generalPage = {
   effect: "the bot uses them at once: nothing restarts",
 } as const;
 
-export const llmPage = {
-  to: "/settings/llm",
-  title: "Language models",
+export const modelsPage = {
+  to: "/settings/models",
+  title: "Models",
   detail: "Providers and their keys",
   icon: BrainCircuit,
   tone: "violet",
-  section: "llm",
+  section: "models",
   effect:
     "the running modules that use a provider restart with them. If one of those cannot be rebuilt, nothing is saved",
 } as const;
@@ -69,12 +69,12 @@ export const startupPage = {
 } as const;
 
 /** sectionPages are the pages that edit a section. */
-export const sectionPages = [generalPage, llmPage, accountsPage, processPage] as const;
+export const sectionPages = [generalPage, modelsPage, accountsPage, processPage] as const;
 
 /** settingsPages are the pages in the order of the Settings list. */
 export const settingsPages = [...sectionPages, secretsPage, startupPage] as const;
 
-/** sectionPage is the page of the section an ID such as system:llm names. */
+/** sectionPage is the page of the section an ID such as system:models names. */
 export function sectionPage(id: string) {
   const section = sectionOf(id);
   return sectionPages.find((p) => p.section === section);

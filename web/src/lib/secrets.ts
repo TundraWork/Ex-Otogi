@@ -39,7 +39,7 @@ export function choices<T extends Secret>(secrets: T[], name: string): (T | Secr
   return [...secrets, { name, source: "missing", references: [] }];
 }
 
-/** sectionOf is the section an ID such as system:llm names: what refers to
+/** sectionOf is the section an ID such as system:models names: what refers to
  * a secret is a module, whose ID has no colon, or a section. */
 export function sectionOf(id: string): string | undefined {
   return id.startsWith("system:") ? id.slice("system:".length) : undefined;
@@ -53,15 +53,15 @@ export function titlesList(titles: string[]): string {
 }
 
 /** restartNote says what a secret's new value restarts: the running modules
- * whose settings refer to it, by title, and, when the language model
- * providers refer to it, the running modules that use one. Which those are
+ * whose settings refer to it, by title, and, when the providers in Models
+ * refer to it, the running modules that use one. Which those are
  * the server says only once it has restarted them. The platform accounts
  * read a secret when the bot starts: one they refer to waits for a restart. */
 export function restartNote(modules: string[], providers: boolean, accounts = false): string {
   const named =
     modules.length > 0 && `${titlesList(modules)} ${modules.length === 1 ? "restarts" : "restart"} with it at once.`;
   const rebuilt =
-    providers && "The language model providers are rebuilt with it, and the running modules that use one restart.";
+    providers && "The providers in Models are rebuilt with it, and the running modules that use one restart.";
   const now = [named, rebuilt].filter(Boolean).join(" ") || "No running module refers to it, so nothing restarts.";
   return accounts ? `${now} ${accountsNote}` : now;
 }

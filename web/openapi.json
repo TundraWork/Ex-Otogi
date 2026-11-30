@@ -753,45 +753,6 @@
         ],
         "type": "object"
       },
-      "LLMProvider": {
-        "additionalProperties": false,
-        "properties": {
-          "fetched_at": {
-            "description": "When its models were last fetched; absent when never.",
-            "format": "date-time",
-            "type": "string"
-          },
-          "fetched_by": {
-            "description": "Who fetched them.",
-            "type": "string"
-          },
-          "kind": {
-            "description": "gemini, or openai for a service that speaks the OpenAI Chat Completions API.",
-            "enum": [
-              "gemini",
-              "openai"
-            ],
-            "type": "string"
-          },
-          "models": {
-            "description": "The models last fetched, in the provider's order: only the ID is always known. Empty when never fetched.",
-            "items": {
-              "$ref": "#/components/schemas/Model"
-            },
-            "type": "array"
-          },
-          "name": {
-            "description": "The name modules use for it.",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "kind",
-          "models"
-        ],
-        "type": "object"
-      },
       "List-chat-messagesResponse": {
         "additionalProperties": false,
         "properties": {
@@ -1260,6 +1221,66 @@
         },
         "required": [
           "id"
+        ],
+        "type": "object"
+      },
+      "ModelProvider": {
+        "additionalProperties": false,
+        "properties": {
+          "decision_models": {
+            "description": "The decision models last fetched, in the provider's order: only the ID is always known. Empty when never fetched, and for a provider of language models only.",
+            "items": {
+              "$ref": "#/components/schemas/Model"
+            },
+            "type": "array"
+          },
+          "fetched_at": {
+            "description": "When its models were last fetched; absent when never.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "fetched_by": {
+            "description": "Who fetched them.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "gemini; openai for a service that speaks the OpenAI Chat Completions API; or typesafe.",
+            "enum": [
+              "gemini",
+              "openai",
+              "typesafe"
+            ],
+            "type": "string"
+          },
+          "models": {
+            "description": "The language models last fetched, in the provider's order: only the ID is always known. Empty when never fetched, and for a provider of decision models only.",
+            "items": {
+              "$ref": "#/components/schemas/Model"
+            },
+            "type": "array"
+          },
+          "name": {
+            "description": "The name modules use for it.",
+            "type": "string"
+          },
+          "uses": {
+            "description": "What it offers, by its kind: language (language models, for agents and media) and decision (decision models, for the decision service).",
+            "items": {
+              "enum": [
+                "language",
+                "decision"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "uses",
+          "models",
+          "decision_models"
         ],
         "type": "object"
       },
@@ -1740,7 +1761,7 @@
             "type": "string"
           },
           "references": {
-            "description": "Whose current settings refer to it: module IDs, and system:\u003csection\u003e for a section outside modules, such as system:llm.",
+            "description": "Whose current settings refer to it: module IDs, and system:\u003csection\u003e for a section outside modules, such as system:models.",
             "items": {
               "type": "string"
             },
@@ -4493,7 +4514,7 @@
         ]
       },
       "put": {
-        "description": "The running modules whose settings refer to the secret are rebuilt with the new value, and so are the language model providers that refer to it, with the running modules that use one; the value is stored only if they all build. It wins over an environment variable of the same name. Recorded as secret.changed, without the value.",
+        "description": "The running modules whose settings refer to the secret are rebuilt with the new value, and so are the providers in Models that refer to it, with the running modules that use one; the value is stored only if they all build. It wins over an environment variable of the same name. Recorded as secret.changed, without the value.",
         "operationId": "put-secret",
         "parameters": [
           {
@@ -4639,17 +4660,17 @@
         ]
       }
     },
-    "/api/system/llm/providers": {
+    "/api/system/models/providers": {
       "get": {
-        "description": "The providers the llm section sets now. Lists are fetched only by POST …/models; a provider removed from the section, or renamed, loses its list.",
-        "operationId": "list-llm-providers",
+        "description": "The providers the models section sets now. Lists are fetched only by POST …/models; a provider removed from the section, or renamed, loses its lists.",
+        "operationId": "list-model-providers",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/LLMProvider"
+                    "$ref": "#/components/schemas/ModelProvider"
                   },
                   "type": [
                     "array",
@@ -4671,16 +4692,16 @@
             "description": "Error"
           }
         },
-        "summary": "The language model providers, with the models last fetched from each",
+        "summary": "The providers in Models, with the models last fetched from each",
         "tags": [
           "System"
         ]
       }
     },
-    "/api/system/llm/providers/{name}/models": {
+    "/api/system/models/providers/{name}/models": {
       "post": {
-        "description": "Asks the provider for its models that generate content, saves the list in place of the last one, and returns it. When the provider's answer is a failure, the answer is 502 with its reason, and the last list stays. Recorded as llm.models, with the list or the failure, never the key.",
-        "operationId": "fetch-llm-models",
+        "description": "Asks the provider for every list it offers, its language models that generate content and its decision models, saves them in place of the last ones, and returns them. When the provider's answer is a failure, the answer is 502 with its reason, and the last lists stay. Recorded as llm.models, with the lists or the failure, never the key.",
+        "operationId": "fetch-provider-models",
         "parameters": [
           {
             "description": "The provider's name, such as gemini.",
@@ -4698,7 +4719,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/LLMProvider"
+                  "$ref": "#/components/schemas/ModelProvider"
                 }
               }
             },

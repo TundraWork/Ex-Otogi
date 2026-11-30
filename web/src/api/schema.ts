@@ -591,7 +591,7 @@ export interface paths {
         get?: never;
         /**
          * Set or replace a secret
-         * @description The running modules whose settings refer to the secret are rebuilt with the new value, and so are the language model providers that refer to it, with the running modules that use one; the value is stored only if they all build. It wins over an environment variable of the same name. Recorded as secret.changed, without the value.
+         * @description The running modules whose settings refer to the secret are rebuilt with the new value, and so are the providers in Models that refer to it, with the running modules that use one; the value is stored only if they all build. It wins over an environment variable of the same name. Recorded as secret.changed, without the value.
          */
         put: operations["put-secret"];
         post?: never;
@@ -656,7 +656,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/system/llm/providers": {
+    "/api/system/models/providers": {
         parameters: {
             query?: never;
             header?: never;
@@ -664,10 +664,10 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The language model providers, with the models last fetched from each
-         * @description The providers the llm section sets now. Lists are fetched only by POST …/models; a provider removed from the section, or renamed, loses its list.
+         * The providers in Models, with the models last fetched from each
+         * @description The providers the models section sets now. Lists are fetched only by POST …/models; a provider removed from the section, or renamed, loses its lists.
          */
-        get: operations["list-llm-providers"];
+        get: operations["list-model-providers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -676,7 +676,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/system/llm/providers/{name}/models": {
+    "/api/system/models/providers/{name}/models": {
         parameters: {
             query?: never;
             header?: never;
@@ -687,9 +687,9 @@ export interface paths {
         put?: never;
         /**
          * Fetch a provider's models now
-         * @description Asks the provider for its models that generate content, saves the list in place of the last one, and returns it. When the provider's answer is a failure, the answer is 502 with its reason, and the last list stays. Recorded as llm.models, with the list or the failure, never the key.
+         * @description Asks the provider for every list it offers, its language models that generate content and its decision models, saves them in place of the last ones, and returns them. When the provider's answer is a failure, the answer is 502 with its reason, and the last lists stay. Recorded as llm.models, with the lists or the failure, never the key.
          */
-        post: operations["fetch-llm-models"];
+        post: operations["fetch-provider-models"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1078,24 +1078,6 @@ export interface components {
             /** Format: int64 */
             workers: number;
         };
-        LLMProvider: {
-            /**
-             * Format: date-time
-             * @description When its models were last fetched; absent when never.
-             */
-            fetched_at?: string;
-            /** @description Who fetched them. */
-            fetched_by?: string;
-            /**
-             * @description gemini, or openai for a service that speaks the OpenAI Chat Completions API.
-             * @enum {string}
-             */
-            kind: "gemini" | "openai";
-            /** @description The models last fetched, in the provider's order: only the ID is always known. Empty when never fetched. */
-            models: components["schemas"]["Model"][];
-            /** @description The name modules use for it. */
-            name: string;
-        };
         "List-chat-messagesResponse": {
             messages: components["schemas"]["ChatMessage"][] | null;
             more: boolean;
@@ -1236,6 +1218,28 @@ export interface components {
             /** Format: int64 */
             output_tokens?: number;
             thinking_levels?: string[] | null;
+        };
+        ModelProvider: {
+            /** @description The decision models last fetched, in the provider's order: only the ID is always known. Empty when never fetched, and for a provider of language models only. */
+            decision_models: components["schemas"]["Model"][];
+            /**
+             * Format: date-time
+             * @description When its models were last fetched; absent when never.
+             */
+            fetched_at?: string;
+            /** @description Who fetched them. */
+            fetched_by?: string;
+            /**
+             * @description gemini; openai for a service that speaks the OpenAI Chat Completions API; or typesafe.
+             * @enum {string}
+             */
+            kind: "gemini" | "openai" | "typesafe";
+            /** @description The language models last fetched, in the provider's order: only the ID is always known. Empty when never fetched, and for a provider of decision models only. */
+            models: components["schemas"]["Model"][];
+            /** @description The name modules use for it. */
+            name: string;
+            /** @description What it offers, by its kind: language (language models, for agents and media) and decision (decision models, for the decision service). */
+            uses: ("language" | "decision")[];
         };
         Module: {
             allowlists: components["schemas"]["Allowlist"][];
@@ -1383,7 +1387,7 @@ export interface components {
             /** @description Who set it in the panel. */
             by?: string;
             name: string;
-            /** @description Whose current settings refer to it: module IDs, and system:<section> for a section outside modules, such as system:llm. */
+            /** @description Whose current settings refer to it: module IDs, and system:<section> for a section outside modules, such as system:models. */
             references: string[];
             /**
              * @description Where its value is: set in the panel, which wins; an environment variable of the name; or missing, when settings refer to a name set in neither.
@@ -3051,7 +3055,7 @@ export interface operations {
             };
         };
     };
-    "list-llm-providers": {
+    "list-model-providers": {
         parameters: {
             query?: never;
             header?: never;
@@ -3066,7 +3070,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LLMProvider"][] | null;
+                    "application/json": components["schemas"]["ModelProvider"][] | null;
                 };
             };
             /** @description Error */
@@ -3080,7 +3084,7 @@ export interface operations {
             };
         };
     };
-    "fetch-llm-models": {
+    "fetch-provider-models": {
         parameters: {
             query?: never;
             header?: never;
@@ -3098,7 +3102,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["LLMProvider"];
+                    "application/json": components["schemas"]["ModelProvider"];
                 };
             };
             /** @description Error */

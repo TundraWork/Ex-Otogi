@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 // Node runs this file as it is, so the import names the file.
 import {
+  fieldUse,
   limits,
   matches,
   modelState,
@@ -16,14 +17,35 @@ import {
 
 const flash = { id: "deepseek-flash", display_name: "DeepSeek-V4.1-Flash", input_modalities: ["text", "image"] };
 const pro = { id: "deepseek-v4-pro", input_modalities: ["text"], thinking_levels: ["low", "high", "max"] };
+const jev = { id: "jev-latest", display_name: "Jev" };
 const providers: Provider[] = [
-  { name: "deepseek", kind: "openai", fetched_at: "2026-11-24T12:00:00Z", models: [flash, pro] },
   {
-    name: "gemini",
-    kind: "gemini",
+    name: "deepseek",
+    kind: "openai",
+    uses: ["language"],
+    fetched_at: "2026-11-24T12:00:00Z",
+    models: [flash, pro],
+    decision_models: [],
+  },
+  { name: "gemini", kind: "gemini", uses: ["language", "decision"], models: [], decision_models: [] },
+  {
+    name: "typesafe",
+    kind: "typesafe",
+    uses: ["decision"],
+    fetched_at: "2026-11-24T12:00:00Z",
     models: [],
+    decision_models: [jev],
   },
 ];
+
+test("the provider and model formats say what their field names, and of which use", () => {
+  assert.deepEqual(fieldUse("llm-provider"), { names: "provider", use: "language" });
+  assert.deepEqual(fieldUse("decision-provider"), { names: "provider", use: "decision" });
+  assert.deepEqual(fieldUse("llm-model"), { names: "model", use: "language" });
+  assert.deepEqual(fieldUse("decision-model"), { names: "model", use: "decision" });
+  assert.equal(fieldUse("llm-thinking"), undefined);
+  assert.equal(fieldUse(undefined), undefined);
+});
 
 test("the field beside another is the one of that name in the same object", () => {
   assert.equal(sibling("model", "provider"), "provider");
@@ -32,31 +54,57 @@ test("the field beside another is the one of that name in the same object", () =
   assert.equal(sibling("steps[0].thinking", "model"), "steps[0].model");
 });
 
-test("the providers offered are the configured ones, and a saved name that is not, flagged", () => {
+test("the providers offered are the configured ones of the use, and a saved name that is not, flagged", () => {
   assert.deepEqual(
-    providerChoices(providers, "deepseek").map((c) => [c.name, c.provider?.kind]),
+    providerChoices(providers, "deepseek", "language").map((c) => [c.name, c.provider?.kind]),
     [
       ["deepseek", "openai"],
       ["gemini", "gemini"],
     ],
   );
   assert.deepEqual(
-    providerChoices(providers, "openrouter").map((c) => [c.name, c.provider?.kind]),
+    providerChoices(providers, "openrouter", "language").map((c) => [c.name, c.provider?.kind]),
     [
       ["deepseek", "openai"],
       ["gemini", "gemini"],
       ["openrouter", undefined],
     ],
   );
-  assert.equal(providerChoices(providers, "").length, 2);
+  assert.equal(providerChoices(providers, "", "language").length, 2);
 });
 
-test("a provider says its kind and how many models were fetched", () => {
-  assert.equal(providerSummary(providers[0] as Provider), "2 models · OpenAI-compatible");
-  assert.equal(providerSummary(providers[1] as Provider), "No list · Gemini");
+test("a decision field offers the providers of decisions; one of another use it names is flagged with its kind", () => {
+  assert.deepEqual(
+    providerChoices(providers, "typesafe", "decision").map((c) => c.name),
+    ["gemini", "typesafe"],
+  );
+  assert.deepEqual(
+    providerChoices(providers, "deepseek", "decision").map((c) => [c.name, c.provider?.kind]),
+    [
+      ["gemini", "gemini"],
+      ["typesafe", "typesafe"],
+      ["deepseek", "openai"],
+    ],
+  );
+});
+
+test("a provider says its kind and how many models of the use were fetched", () => {
+  assert.equal(providerSummary(providers[0] as Provider, "language"), "2 models · OpenAI-compatible");
+  assert.equal(providerSummary(providers[1] as Provider, "language"), "No list · Gemini");
+  assert.equal(providerSummary(providers[2] as Provider, "decision"), "1 model · TypeSafe");
   assert.equal(
-    providerSummary({ name: "x", kind: "gemini", fetched_at: "2026-11-24T12:00:00Z", models: [{ id: "a" }] }),
-    "1 model · Gemini",
+    providerSummary(
+      {
+        name: "x",
+        kind: "gemini",
+        uses: ["language", "decision"],
+        fetched_at: "2026-11-24T12:00:00Z",
+        models: [{ id: "a" }],
+        decision_models: [],
+      },
+      "decision",
+    ),
+    "0 models · Gemini",
   );
 });
 
@@ -68,8 +116,23 @@ test("a model's value is in the list fetched, not in it, or there is no list", (
   assert.deepEqual(modelState("", providers[0]), { kind: "empty" });
 });
 
+test("a decision model is looked up in the provider's decision models", () => {
+  assert.deepEqual(modelState("jev-latest", providers[2], "decision"), { kind: "listed", model: jev });
+  assert.deepEqual(modelState("jev-latest", providers[2], "language"), {
+    kind: "unlisted",
+    fetchedAt: "2026-11-24T12:00:00Z",
+  });
+});
+
 test("a list fetched empty is a list: a value is not in it", () => {
-  const none: Provider = { name: "proxy", kind: "openai", fetched_at: "2026-11-24T12:00:00Z", models: [] };
+  const none: Provider = {
+    name: "proxy",
+    kind: "openai",
+    uses: ["language"],
+    fetched_at: "2026-11-24T12:00:00Z",
+    models: [],
+    decision_models: [],
+  };
   assert.deepEqual(modelState("m", none), { kind: "unlisted", fetchedAt: "2026-11-24T12:00:00Z" });
 });
 

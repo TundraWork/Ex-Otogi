@@ -17,14 +17,14 @@ import {
 import { Input } from "@/components/ui/input";
 import { toastManager } from "@/components/ui/toast";
 import { accountsNote, nameProblem, reference, restartNote, titlesList } from "@/lib/secrets";
-import { accountsPage, llmPage, referenceTitle, sectionPage } from "@/lib/settings";
+import { accountsPage, modelsPage, referenceTitle, sectionPage } from "@/lib/settings";
 import { modulesQuery } from "@/queries/modules";
 import { secretsQuery } from "@/queries/secrets";
 
 type Secret = Schemas["Secret"];
 
 /** referenceTitles names in a sentence the modules and sections that refer
- * to a secret, or that it restarted: Decisions and Language models. */
+ * to a secret, or that it restarted: Decisions and Models. */
 export function referenceTitles(ids: string[]): string {
   return titlesList(ids.map(referenceTitle));
 }
@@ -223,7 +223,7 @@ function SecretForm({
         <p className="text-muted-foreground text-sm">
           {restartNote(
             restarts.map(referenceTitle),
-            references.some((id) => sectionPage(id) === llmPage),
+            references.some((id) => sectionPage(id) === modelsPage),
             accounts,
           )}
         </p>

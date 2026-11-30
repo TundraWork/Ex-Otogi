@@ -309,16 +309,16 @@ type System interface {
 	Settings
 	// Sections lists the sections, in the order the panel shows them.
 	Sections(ctx context.Context) ([]Section, error)
-	// Providers lists the language model providers the llm section sets,
-	// by name, each with the models last fetched from it.
-	Providers(ctx context.Context) ([]LLMProvider, error)
-	// FetchModels asks a provider for its models now, saves the list in
-	// place of the last one, and returns the provider with it; by is who
-	// asked. The fetch is recorded as llm.models, failed or not. The error
-	// wraps ErrNotFound for a provider not set, and is an *UpstreamError
-	// when the provider's own answer was a failure, which leaves the last
-	// list.
-	FetchModels(ctx context.Context, name, by string) (LLMProvider, error)
+	// Providers lists the providers the models section sets, by name, each
+	// with the models last fetched from it.
+	Providers(ctx context.Context) ([]ModelProvider, error)
+	// FetchModels asks a provider for its models now, every list it
+	// offers, saves them in place of the last ones, and returns the
+	// provider with them; by is who asked. The fetch is recorded as
+	// llm.models, failed or not. The error wraps ErrNotFound for a provider
+	// not set, and is an *UpstreamError when the provider's own answer was
+	// a failure, which leaves the last lists.
+	FetchModels(ctx context.Context, name, by string) (ModelProvider, error)
 }
 
 // UpstreamError is a failure of a service the runtime called for the
@@ -330,18 +330,20 @@ func (e *UpstreamError) Error() string { return e.Err.Error() }
 
 func (e *UpstreamError) Unwrap() error { return e.Err }
 
-// LLMProvider is a language model provider the llm section sets, with the
-// models last fetched from it.
-type LLMProvider struct {
-	Name      string      `json:"name" doc:"The name modules use for it."`
-	Kind      string      `json:"kind" enum:"gemini,openai" doc:"gemini, or openai for a service that speaks the OpenAI Chat Completions API."`
-	FetchedAt time.Time   `json:"fetched_at,omitzero" doc:"When its models were last fetched; absent when never."`
-	FetchedBy string      `json:"fetched_by,omitempty" doc:"Who fetched them."`
-	Models    []llm.Model `json:"models" nullable:"false" doc:"The models last fetched, in the provider's order: only the ID is always known. Empty when never fetched."`
+// ModelProvider is a provider the models section sets, with the models
+// last fetched from it.
+type ModelProvider struct {
+	Name           string      `json:"name" doc:"The name modules use for it."`
+	Kind           string      `json:"kind" enum:"gemini,openai,typesafe" doc:"gemini; openai for a service that speaks the OpenAI Chat Completions API; or typesafe."`
+	Uses           []string    `json:"uses" nullable:"false" enum:"language,decision" doc:"What it offers, by its kind: language (language models, for agents and media) and decision (decision models, for the decision service)."`
+	FetchedAt      time.Time   `json:"fetched_at,omitzero" doc:"When its models were last fetched; absent when never."`
+	FetchedBy      string      `json:"fetched_by,omitempty" doc:"Who fetched them."`
+	Models         []llm.Model `json:"models" nullable:"false" doc:"The language models last fetched, in the provider's order: only the ID is always known. Empty when never fetched, and for a provider of decision models only."`
+	DecisionModels []llm.Model `json:"decision_models" nullable:"false" doc:"The decision models last fetched, in the provider's order: only the ID is always known. Empty when never fetched, and for a provider of language models only."`
 }
 
-// Section is a group of settings outside modules, such as the language
-// model providers. Its settings are kept as revisions, like a module's.
+// Section is a group of settings outside modules, such as Models, the
+// providers. Its settings are kept as revisions, like a module's.
 type Section struct {
 	ID       string `json:"id" doc:"The section, as its routes name it. Its revisions and records carry system:<id>."`
 	Revision int64  `json:"revision" doc:"Its current revision; 0 when it was never saved and runs on the defaults."`
@@ -394,26 +396,26 @@ func registerSystem(api huma.API, system System) {
 		) (*revisionOutput, error) {
 			return h.restore(ctx, in.Section, in.Revision, in.IfMatch)
 		})
-	huma.Register(api, huma.Operation{OperationID: "list-llm-providers", Method: http.MethodGet, Path: "/api/system/llm/providers", Summary: "The language model providers, with the models last fetched from each",
-		Description: "The providers the llm section sets now. Lists are fetched only by POST …/models; a provider removed from the section, or renamed, loses its list.", Tags: []string{"System"}},
-		func(ctx context.Context, _ *struct{}) (*struct{ Body []LLMProvider }, error) {
+	huma.Register(api, huma.Operation{OperationID: "list-model-providers", Method: http.MethodGet, Path: "/api/system/models/providers", Summary: "The providers in Models, with the models last fetched from each",
+		Description: "The providers the models section sets now. Lists are fetched only by POST …/models; a provider removed from the section, or renamed, loses its lists.", Tags: []string{"System"}},
+		func(ctx context.Context, _ *struct{}) (*struct{ Body []ModelProvider }, error) {
 			all, err := system.Providers(ctx)
 			if err != nil {
 				return nil, problem(err)
 			}
-			return &struct{ Body []LLMProvider }{append([]LLMProvider{}, all...)}, nil
+			return &struct{ Body []ModelProvider }{append([]ModelProvider{}, all...)}, nil
 		})
-	huma.Register(api, huma.Operation{OperationID: "fetch-llm-models", Method: http.MethodPost, Path: "/api/system/llm/providers/{name}/models", Summary: "Fetch a provider's models now",
-		Description: "Asks the provider for its models that generate content, saves the list in place of the last one, and returns it. When the provider's answer is a failure, the answer is 502 with its reason, and the last list stays. Recorded as llm.models, with the list or the failure, never the key.", Tags: []string{"System"}},
+	huma.Register(api, huma.Operation{OperationID: "fetch-provider-models", Method: http.MethodPost, Path: "/api/system/models/providers/{name}/models", Summary: "Fetch a provider's models now",
+		Description: "Asks the provider for every list it offers, its language models that generate content and its decision models, saves them in place of the last ones, and returns them. When the provider's answer is a failure, the answer is 502 with its reason, and the last lists stay. Recorded as llm.models, with the lists or the failure, never the key.", Tags: []string{"System"}},
 		func(ctx context.Context, in *struct {
 			Name string `path:"name" doc:"The provider's name, such as gemini."`
 		},
-		) (*struct{ Body LLMProvider }, error) {
+		) (*struct{ Body ModelProvider }, error) {
 			p, err := system.FetchModels(ctx, in.Name, caller(ctx))
 			if err != nil {
 				return nil, problem(err)
 			}
-			return &struct{ Body LLMProvider }{p}, nil
+			return &struct{ Body ModelProvider }{p}, nil
 		})
 }
 

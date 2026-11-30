@@ -62,7 +62,6 @@ export function properties(s: JSONSchema): [string, JSONSchema][] {
 // are named here, and in titles the keys that name a tool or a service.
 const titles: Record<string, string> = {
   cli: "todou CLI",
-  jev: "TypeSafe Jev",
 };
 
 const spelt: Record<string, string> = {
@@ -75,6 +74,7 @@ const spelt: Record<string, string> = {
   gb: "GB",
   eventlog: "event log",
   openai: "OpenAI-compatible services",
+  typesafe: "TypeSafe",
   telegram: "Telegram accounts",
   qq: "QQ accounts",
 };

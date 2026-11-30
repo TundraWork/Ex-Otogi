@@ -1,8 +1,10 @@
-// The language model providers and their models, as the settings that name
-// them see them. A field of format llm-provider names a provider; one of
-// format llm-model names a model of the provider the field named provider
-// beside it names, and one of llm-thinking a thinking level of that model.
-// The lists are offered, never enforced: the server decides what saves.
+// The providers in Models and their models, as the settings that name them
+// see them. A field of format llm-provider names a provider of language
+// models, and one of format decision-provider a provider of decision models;
+// one of format llm-model or decision-model names a model of the provider
+// the field named provider beside it names, and one of llm-thinking a
+// thinking level of that model. The lists are offered, never enforced: the
+// server decides what saves.
 
 /** Model is a model as a provider's list describes it: only the ID is sure. */
 export type Model = {
@@ -15,37 +17,78 @@ export type Model = {
   thinking_levels?: string[] | null;
 };
 
-/** Provider is a configured provider with the models last fetched from it. */
+/** Use is what a provider offers: language models, decision models. */
+export type Use = "language" | "decision";
+
+/** Provider is a configured provider with the models last fetched from it:
+ * its language models, and its decision models. */
 export type Provider = {
   name: string;
-  kind: "gemini" | "openai";
+  kind: "gemini" | "openai" | "typesafe";
+  uses: Use[];
   fetched_at?: string;
   fetched_by?: string;
   models: Model[];
+  decision_models: Model[];
 };
 
 /** kinds names the kinds of provider. */
-export const kinds = { gemini: "Gemini", openai: "OpenAI-compatible" } as const;
+export const kinds = { gemini: "Gemini", openai: "OpenAI-compatible", typesafe: "TypeSafe" } as const;
+
+/** aKind names one provider of a kind in a sentence: "an OpenAI-compatible". */
+export const aKind = { gemini: "a Gemini", openai: "an OpenAI-compatible", typesafe: "a TypeSafe" } as const;
+
+/** uses names what providers offer, as a list of them says it. */
+export const uses = { language: "Language models", decision: "Decisions" } as const;
+
+/** fieldUse is what a field of one of the provider and model formats names:
+ * a provider or a model, and of which use. Other formats name neither. */
+export function fieldUse(format: string | undefined): { names: "provider" | "model"; use: Use } | undefined {
+  switch (format) {
+    case "llm-provider":
+      return { names: "provider", use: "language" };
+    case "decision-provider":
+      return { names: "provider", use: "decision" };
+    case "llm-model":
+      return { names: "model", use: "language" };
+    case "decision-model":
+      return { names: "model", use: "decision" };
+  }
+  return undefined;
+}
+
+/** modelsOf is a provider's models of a use, as last fetched. */
+export function modelsOf(p: Provider, use: Use): Model[] {
+  return use === "decision" ? p.decision_models : p.models;
+}
 
 /** sibling is the path of the field named key in the object of the field at path. */
 export function sibling(path: string, key: string): string {
   return path.replace(/[^.[\]]+$/, key);
 }
 
-/** providerChoices are the providers a field can name: the configured ones,
- * and the one it names now when that is not configured, without a provider. */
-export function providerChoices(providers: Provider[], value: string): { name: string; provider?: Provider }[] {
-  const out: { name: string; provider?: Provider }[] = providers.map((p) => ({ name: p.name, provider: p }));
-  if (value && !providers.some((p) => p.name === value)) out.push({ name: value });
+/** providerChoices are the providers a field of a use can name: the
+ * configured ones that offer it, and the one it names now when that is not
+ * one of them, with the provider when it is configured for another use. */
+export function providerChoices(
+  providers: Provider[],
+  value: string,
+  use: Use,
+): { name: string; provider?: Provider }[] {
+  const offering = providers.filter((p) => p.uses.includes(use));
+  const out: { name: string; provider?: Provider }[] = offering.map((p) => ({ name: p.name, provider: p }));
+  if (value && !offering.some((p) => p.name === value))
+    out.push({ name: value, provider: providers.find((p) => p.name === value) });
   return out;
 }
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** providerSummary says how many models were fetched from a provider, and
- * its kind: the count first, as the part a narrow select keeps. */
-export function providerSummary(p: Provider): string {
-  return `${p.fetched_at ? plural(p.models.length, "model") : "No list"} · ${kinds[p.kind]}`;
+/** providerSummary says how many models of a use were fetched from a
+ * provider, and its kind: the count first, as the part a narrow select
+ * keeps. */
+export function providerSummary(p: Provider, use: Use): string {
+  return `${p.fetched_at ? plural(modelsOf(p, use).length, "model") : "No list"} · ${kinds[p.kind]}`;
 }
 
 /** ModelState is a model field's value against its provider's list. */
@@ -55,11 +98,11 @@ export type ModelState =
   | { kind: "listed"; model: Model }
   | { kind: "unlisted"; fetchedAt: string };
 
-/** modelState finds a model field's value in its provider's list. */
-export function modelState(value: string, provider: Provider | undefined): ModelState {
+/** modelState finds a model field's value in its provider's list of a use. */
+export function modelState(value: string, provider: Provider | undefined, use: Use = "language"): ModelState {
   if (!value) return { kind: "empty" };
   if (!provider?.fetched_at) return { kind: "no-list" };
-  const model = provider.models.find((m) => m.id === value);
+  const model = modelsOf(provider, use).find((m) => m.id === value);
   return model ? { kind: "listed", model } : { kind: "unlisted", fetchedAt: provider.fetched_at };
 }
 

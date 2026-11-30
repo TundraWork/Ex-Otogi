@@ -228,7 +228,7 @@ test("swapped follows paths past two items trading places", () => {
 test("label spells the keys that name a tool or a service", () => {
   assert.equal(label("cli"), "todou CLI");
   assert.equal(label("cli_timeout"), "CLI timeout");
-  assert.equal(label("jev"), "TypeSafe Jev");
+  assert.equal(label("typesafe"), "TypeSafe");
 });
 
 test("placeholder is the default, filled in from the fields beside it where it depends on them", () => {

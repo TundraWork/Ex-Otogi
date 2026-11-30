@@ -16,7 +16,6 @@ import (
 
 	"github.com/TundraWork/Ex-Otogi/internal/adapter/gemini"
 	"github.com/TundraWork/Ex-Otogi/internal/adapter/openai"
-	decisionmodule "github.com/TundraWork/Ex-Otogi/modules/decision"
 	"github.com/TundraWork/Ex-Otogi/pkg/decision"
 	"github.com/TundraWork/Ex-Otogi/pkg/llm"
 	"github.com/TundraWork/Ex-Otogi/pkg/otogi"
@@ -367,10 +366,7 @@ func TestReplayTimed(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	dm, err := decisionmodule.New(decisionmodule.Config{Jev: &decisionmodule.JevConfig{APIKey: "${OTOGI_TYPESAFE_API_KEY}"}}, os.LookupEnv)
-	if err != nil {
-		t.Fatal(err)
-	}
+	dm := liveDecisions(t, 0)
 	dh := &decisionHost{services: map[string]any{}}
 	if err := dm.Start(context.Background(), dh); err != nil {
 		t.Fatal(err)

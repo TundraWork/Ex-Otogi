@@ -26,6 +26,7 @@ import (
 	"github.com/TundraWork/Ex-Otogi/modules/todou"
 	"github.com/TundraWork/Ex-Otogi/modules/twitter"
 	"github.com/TundraWork/Ex-Otogi/modules/utility"
+	contract "github.com/TundraWork/Ex-Otogi/pkg/decision"
 	"github.com/TundraWork/Ex-Otogi/pkg/llm"
 	"github.com/TundraWork/Ex-Otogi/pkg/otogi"
 )
@@ -33,9 +34,10 @@ import (
 // moduleEnv is what the composition root offers modules beyond their
 // settings. Status and commands are only valid once the process runs.
 type moduleEnv struct {
-	operators func() []string                  // the operators now
-	secret    func(name string) (string, bool) // see moduleSettings.environment
-	llm       func(name string) (llm.Provider, error)
+	operators func() []string                              // the operators now
+	secret    func(name string) (string, bool)             // see moduleSettings.environment
+	llm       func(name string) (llm.Provider, error)      // a language model provider in Models
+	decider   func(name string) (contract.Provider, error) // a decision provider in Models
 	status    func(context.Context) utility.Status
 	commands  func() []utility.CommandInfo
 }
@@ -50,7 +52,7 @@ var moduleKinds = map[otogi.ModuleID]moduleKind{
 		return built(chat.New(c, env.llm, env.operators))
 	}).keeping(profileNames),
 	"decision": kind(func(c decision.Config, env moduleEnv) (otogi.Module, error) {
-		return built(decision.New(c, env.secret))
+		return built(decision.New(c, env.decider))
 	}),
 	"echo": kind(func(struct{}, moduleEnv) (otogi.Module, error) { return echo.New(), nil }),
 	"media": kind(func(c media.Config, env moduleEnv) (otogi.Module, error) {

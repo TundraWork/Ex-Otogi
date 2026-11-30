@@ -51,7 +51,7 @@ func TestAccountsAndProcessApplyOnTheNextStart(t *testing.T) {
 		data, _ := json.Marshal(all)
 		return string(data)
 	}
-	if got := sectionsNow(s); got != `[{"id":"accounts","revision":0,"applies":"restart","running":0},{"id":"general","revision":0,"applies":"now","running":0},{"id":"llm","revision":0,"applies":"now","running":0},{"id":"process","revision":0,"applies":"restart","running":0}]` {
+	if got := sectionsNow(s); got != `[{"id":"accounts","revision":0,"applies":"restart","running":0},{"id":"general","revision":0,"applies":"now","running":0},{"id":"models","revision":0,"applies":"now","running":0},{"id":"process","revision":0,"applies":"restart","running":0}]` {
 		t.Fatalf("sections after the start: %s", got)
 	}
 

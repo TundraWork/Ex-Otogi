@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 	"github.com/TundraWork/Ex-Otogi/internal/adapter/management"
 	"github.com/TundraWork/Ex-Otogi/internal/adapter/modulestore"
 	"github.com/TundraWork/Ex-Otogi/internal/kernel"
+	contract "github.com/TundraWork/Ex-Otogi/pkg/decision"
 	"github.com/TundraWork/Ex-Otogi/pkg/llm"
 	"github.com/TundraWork/Ex-Otogi/pkg/otogi"
 )
@@ -44,6 +46,9 @@ func settingsHarness(t *testing.T, storage *modulestore.Storage) (*moduleSetting
 	rec := &records{}
 	s := &moduleSettings{store: storage, kinds: moduleKinds, recorder: rec, log: slog.New(slog.DiscardHandler), env: moduleEnv{
 		llm: func(string) (llm.Provider, error) { return silentModel{}, nil },
+		decider: func(name string) (contract.Provider, error) {
+			return nil, fmt.Errorf("%q is not among the providers set in Models", name)
+		},
 	}}
 	k, err := kernel.New(kernel.Config{Storage: storage}, nil, nil, capture.New(), slog.New(slog.DiscardHandler))
 	if err != nil {
@@ -158,7 +163,7 @@ func TestModuleSettingsValidation(t *testing.T) {
 		"chat":      {`{"profiles": [{"name": "Luna", "provider": "gemini", "model": "m", "temperature": 3}], "colour": "red"}`, "profiles[0].temperature;unexpected property", ""},
 		"todou":     {`{"cli": "todou", "agents": {"neptune": {"server": "https://todou.test", "token": "todou_pat_x"}}}`, "agents.neptune.token", "todou_pat_x"},
 		"reminders": {`{"max_delay": "soon"}`, "max_delay", ""},
-		"decision":  {`{"jev": {"api_key": "ts_pasted_key"}}`, "jev.api_key", "ts_pasted_key"},
+		"decision":  {`{"provider": "", "model": "jev-latest", "timeout": "soon"}`, "provider;timeout", ""},
 		"media":     {`{"steps": [{"provider": "gemini", "model": "", "thinking": "max"}]}`, "steps[0].model;steps[0].thinking", ""},
 	} {
 		_, err := s.save(ctx, module, 0, nil, json.RawMessage(c.settings), "x")

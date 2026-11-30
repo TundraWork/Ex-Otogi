@@ -7,16 +7,23 @@ import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toastManager } from "@/components/ui/toast";
-import { kinds, limits, type Model, type Provider, takesImages } from "@/lib/llm";
+import { kinds, limits, type Model, modelsOf, type Provider, takesImages, type Use, uses } from "@/lib/llm";
 import { since } from "@/lib/time";
-import { fetchModels, llmProvidersQuery } from "@/queries/system";
+import { fetchModels, providersQuery } from "@/queries/system";
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+/** listed names the models of a use: a provider's decision models are told
+ * from its language models. */
+const listed = { language: "model", decision: "decision model" } as const;
+
+/** counted says how many models of each use a provider's lists hold. */
+const counted = (p: Provider) => p.uses.map((u) => plural(modelsOf(p, u).length, listed[u])).join(", ");
 
 /** ProviderModels lists each configured provider's models as last fetched,
  * and fetches them again when asked: the lists the model fields offer. */
 export function ProviderModels() {
-  const { data: providers, error, refetch } = useQuery(llmProvidersQuery);
+  const { data: providers, error, refetch } = useQuery(providersQuery);
   return (
     <Card>
       <CardHeader
@@ -51,10 +58,10 @@ function ProviderRow({ provider: p }: { provider: Provider }) {
     // The row says why a fetch failed, until the next one.
     meta: { quiet: true },
     onSuccess: (fetched) => {
-      queryClient.setQueryData(llmProvidersQuery.queryKey, (all) =>
+      queryClient.setQueryData(providersQuery.queryKey, (all) =>
         all?.map((x) => (x.name === fetched.name ? fetched : x)),
       );
-      toastManager.add({ type: "success", title: `${plural(fetched.models.length, "model")} fetched from ${p.name}` });
+      toastManager.add({ type: "success", title: `${counted(fetched)} fetched from ${p.name}` });
     },
     // The fetch is in the event log either way.
     onSettled: () => void queryClient.invalidateQueries({ queryKey: ["events"] }),
@@ -66,12 +73,14 @@ function ProviderRow({ provider: p }: { provider: Provider }) {
         <div className="min-w-0 flex-1 basis-56">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="font-medium font-mono text-sm">{p.name}</span>
-            <span className="text-muted-foreground text-xs">{kinds[p.kind]}</span>
+            <span className="text-muted-foreground text-xs">
+              {kinds[p.kind]} · {p.uses.map((u) => uses[u]).join(", ")}
+            </span>
           </div>
           <p className="text-muted-foreground text-xs">
             {p.fetched_at ? (
               <>
-                {plural(p.models.length, "model")}, fetched{" "}
+                {counted(p)}, fetched{" "}
                 <time dateTime={p.fetched_at} title={format(new Date(p.fetched_at), "MMM d, yyyy HH:mm:ss")}>
                   {since(p.fetched_at)}
                 </time>
@@ -107,22 +116,23 @@ function ProviderRow({ provider: p }: { provider: Provider }) {
           </div>
         </div>
       )}
-      {p.models.length > 0 && <ModelList provider={p} />}
+      {p.uses.map((u) => modelsOf(p, u).length > 0 && <ModelList key={u} models={modelsOf(p, u)} use={u} />)}
     </li>
   );
 }
 
-function ModelList({ provider: p }: { provider: Provider }) {
+/** ModelList shows a provider's models of a use, folded. */
+function ModelList({ models, use }: { models: Model[]; use: Use }) {
   return (
     <Collapsible className="mt-1.5">
       <CollapsibleTrigger className="hit-target group relative -ms-1 flex items-center gap-1 rounded-md px-1 py-0.5 text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
         <ChevronRight className="size-3.5 transition-transform group-data-panel-open:rotate-90" />
-        <span className="group-data-panel-open:hidden">Show the {plural(p.models.length, "model")}</span>
-        <span className="hidden group-data-panel-open:inline">Hide the models</span>
+        <span className="group-data-panel-open:hidden">Show the {plural(models.length, listed[use])}</span>
+        <span className="hidden group-data-panel-open:inline">Hide the {listed[use]}s</span>
       </CollapsibleTrigger>
       <CollapsiblePanel>
         <ul className="mt-1.5 flex flex-col divide-y divide-border/60 rounded-lg border bg-background">
-          {p.models.map((m) => (
+          {models.map((m) => (
             <ModelRow key={m.id} model={m} />
           ))}
         </ul>

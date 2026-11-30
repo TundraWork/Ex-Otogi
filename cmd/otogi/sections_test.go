@@ -33,7 +33,7 @@ func sectionsHarness(t *testing.T, storage *modulestore.Storage, log *slog.Logge
 	rec := &records{}
 	sys := newSystem(new(slog.LevelVar), rec, log)
 	s := &moduleSettings{store: storage, kinds: moduleKinds, recorder: rec, log: log, system: sys, env: moduleEnv{
-		operators: sys.operatorList, llm: sys.provider,
+		operators: sys.operatorList, llm: sys.provider, decider: sys.decider,
 		status: func(context.Context) utility.Status { return utility.Status{Version: "test"} },
 	}}
 	if err := s.loadSections(ctx); err != nil {
@@ -238,11 +238,11 @@ func TestLLMSettingsRebuildTheModulesUsingAProvider(t *testing.T) {
 	on := true
 
 	// A key set nowhere is refused, naming it.
-	if _, err := s.save(ctx, llmSection, 0, nil, llmAt(first), "Tundra"); !errors.Is(err, otogi.ErrInvalid) || !strings.Contains(err.Error(), "OTOGI_TEST_LLM_KEY") {
+	if _, err := s.save(ctx, modelsSection, 0, nil, llmAt(first), "Tundra"); !errors.Is(err, otogi.ErrInvalid) || !strings.Contains(err.Error(), "OTOGI_TEST_LLM_KEY") {
 		t.Fatalf("a provider whose key is set nowhere: %v", err)
 	}
 	t.Setenv("OTOGI_TEST_LLM_KEY", "value-from-environment")
-	if _, err := s.save(ctx, llmSection, 0, nil, llmAt(first), "Tundra"); err != nil {
+	if _, err := s.save(ctx, modelsSection, 0, nil, llmAt(first), "Tundra"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.save(ctx, "asker", 0, &on, json.RawMessage(`{"provider": "deepseek"}`), "Tundra"); err != nil {
@@ -258,11 +258,11 @@ func TestLLMSettingsRebuildTheModulesUsingAProvider(t *testing.T) {
 
 	// The provider moves: the module using it is rebuilt, and asks there.
 	before := inUse.Load()
-	if _, err := s.save(ctx, llmSection, 1, nil, llmAt(second), "Tundra"); err != nil {
+	if _, err := s.save(ctx, modelsSection, 1, nil, llmAt(second), "Tundra"); err != nil {
 		t.Fatal(err)
 	}
 	last := rec.list[len(rec.list)-1]
-	if p := last.Payload.(map[string]any); last.Kind != "system.reconfigured" || last.Component != "system:llm" || !slices.Equal(p["restarted"].([]otogi.ModuleID), []otogi.ModuleID{"asker"}) {
+	if p := last.Payload.(map[string]any); last.Kind != "system.reconfigured" || last.Component != "system:models" || !slices.Equal(p["restarted"].([]otogi.ModuleID), []otogi.ModuleID{"asker"}) {
 		t.Fatalf("record %+v", last)
 	}
 	if inUse.Load() == before {
@@ -282,11 +282,11 @@ func TestLLMSettingsRebuildTheModulesUsingAProvider(t *testing.T) {
 		"an address that is no URL":             `{"openai": {"deepseek": {"base_url": "deepseek", "api_key": "${OTOGI_TEST_LLM_KEY}"}}}`,
 		"a Gemini provider's name":              `{"gemini": {"deepseek": {"api_key": "${OTOGI_TEST_LLM_KEY}"}}, "openai": {"deepseek": {"base_url": "` + first + `", "api_key": "${OTOGI_TEST_LLM_KEY}"}}}`,
 	} {
-		if _, err := s.save(ctx, llmSection, 2, nil, json.RawMessage(settings), "Tundra"); !errors.Is(err, otogi.ErrInvalid) || strings.Contains(err.Error(), "value-") {
+		if _, err := s.save(ctx, modelsSection, 2, nil, json.RawMessage(settings), "Tundra"); !errors.Is(err, otogi.ErrInvalid) || strings.Contains(err.Error(), "value-") {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
-	if cur, _ := s.current(ctx, llmSection); cur.Revision != 2 || !bytes.Equal(cur.Settings, mustCompact(t, llmAt(second))) {
+	if cur, _ := s.current(ctx, modelsSection); cur.Revision != 2 || !bytes.Equal(cur.Settings, mustCompact(t, llmAt(second))) {
 		t.Fatalf("after refused saves: %+v", cur)
 	}
 	if inUse.Load() != before {
@@ -298,7 +298,7 @@ func TestLLMSettingsRebuildTheModulesUsingAProvider(t *testing.T) {
 
 	// The secret a provider refers to shows as the section's, and replacing
 	// it rebuilds the provider and the module.
-	if got := secretList(t, s); got != `[{"name":"OTOGI_TEST_LLM_KEY","source":"environment","references":["system:llm"]}]` {
+	if got := secretList(t, s); got != `[{"name":"OTOGI_TEST_LLM_KEY","source":"environment","references":["system:models"]}]` {
 		t.Fatalf("secrets %s", got)
 	}
 	restarted, err := s.setSecret(ctx, "OTOGI_TEST_LLM_KEY", "value-from-panel", "Tundra")
@@ -312,7 +312,7 @@ func TestLLMSettingsRebuildTheModulesUsingAProvider(t *testing.T) {
 	if err := os.Unsetenv("OTOGI_TEST_LLM_KEY"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.deleteSecret(ctx, "OTOGI_TEST_LLM_KEY", "Tundra"); !errors.Is(err, management.ErrInUse) || !strings.Contains(err.Error(), "system:llm") {
+	if _, err := s.deleteSecret(ctx, "OTOGI_TEST_LLM_KEY", "Tundra"); !errors.Is(err, management.ErrInUse) || !strings.Contains(err.Error(), "system:models") {
 		t.Fatalf("deleting the key a provider refers to: %v", err)
 	}
 

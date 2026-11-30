@@ -8,34 +8,42 @@ import { LoadError } from "@/components/load-error";
 import { StatusDot } from "@/components/status-dot";
 import { selectTriggerIconClassName } from "@/components/ui/select";
 import {
+  aKind,
   limits,
   type Model,
   matches,
   modelState,
+  modelsOf,
   type Provider,
   providerChoices,
   providerSummary,
   takesImages,
   thinkingNote,
+  type Use,
 } from "@/lib/llm";
 import { cn } from "@/lib/utils";
-import { llmProvidersQuery } from "@/queries/system";
+import { providersQuery } from "@/queries/system";
 import { EnumSelect, type EnumSelectProps } from "./enum-select";
 import type { Labelling } from "./schema-form";
 
-// The controls of the fields that name a language model provider, one of
-// its models, and a thinking level (see lib/llm). Each reads the providers
-// and their lists itself; what it offers never decides what saves.
+// The controls of the fields that name a provider in Models, one of its
+// models, and a thinking level (see lib/llm). A provider and a model are of a
+// use: a language model, for agents and media, or a decision model, for
+// Decisions. Each control reads the providers and their lists itself; what
+// it offers never decides what saves.
 
 function useProviders() {
-  return useQuery(llmProvidersQuery);
+  return useQuery(providersQuery);
 }
 
-/** LLMLink goes to the Language models page, inline in a note. */
-function LLMLink({ children }: { children: ReactNode }) {
+/** offersNone says what a provider that does not offer a use lacks. */
+const offersNone = { language: "Offers no language models", decision: "Makes no decisions" } as const;
+
+/** ModelsLink goes to the Models page, inline in a note. */
+function ModelsLink({ children }: { children: ReactNode }) {
   return (
     <Link
-      to="/settings/llm"
+      to="/settings/models"
       className="hit-target relative rounded-sm font-medium text-foreground underline underline-offset-2 outline-none hover:no-underline focus-visible:ring-2 focus-visible:ring-ring"
     >
       {children}
@@ -43,38 +51,42 @@ function LLMLink({ children }: { children: ReactNode }) {
   );
 }
 
-function ProviderChoice({ name, provider }: { name: string; provider?: Provider }) {
+function ProviderChoice({ name, provider, use }: { name: string; provider?: Provider; use: Use }) {
+  const offers = provider?.uses.includes(use);
   return (
     <span className="flex min-w-0 items-center gap-3">
       <span className="max-w-[60%] flex-none truncate font-mono text-[13px]">{name}</span>
-      {provider ? (
+      {provider && offers ? (
         <span className="min-w-0 flex-1 truncate text-right text-muted-foreground text-xs">
-          {providerSummary(provider)}
+          {providerSummary(provider, use)}
         </span>
       ) : (
-        <span className="flex flex-1 items-center justify-end gap-2 text-destructive-foreground text-xs">
-          <StatusDot tone="error" /> Not configured
+        <span className="flex min-w-0 flex-1 items-center justify-end gap-2 text-destructive-foreground text-xs">
+          <StatusDot tone="error" /> <span className="truncate">{provider ? offersNone[use] : "Not configured"}</span>
         </span>
       )}
     </span>
   );
 }
 
-/** ProviderPicker chooses one of the language model providers set under
- * Language models. A saved name no longer set there stays chosen, flagged. */
+/** ProviderPicker chooses one of the providers set under Models that offer
+ * the use. A saved name no longer set there, or set for another use, stays
+ * chosen, flagged. */
 export function ProviderPicker({
   value,
+  use,
   onChange,
   onBlur,
   labelling: a,
 }: {
   value: string;
+  use: Use;
   onChange: (value: string) => void;
   onBlur?: () => void;
   labelling: Labelling;
 }) {
   const { data: providers = [], error, refetch } = useProviders();
-  const choices = providerChoices(providers, value);
+  const choices = providerChoices(providers, value, use);
   return (
     <>
       <EnumSelect
@@ -82,31 +94,41 @@ export function ProviderPicker({
         onBlur={onBlur}
         value={value}
         onChange={(next) => onChange(next)}
-        items={choices.map((c) => ({ value: c.name, label: <ProviderChoice {...c} /> }))}
+        items={choices.map((c) => ({ value: c.name, label: <ProviderChoice {...c} use={use} /> }))}
         none={a["aria-required"] ? undefined : "None"}
         placeholder="Choose a provider"
       />
-      {error && <LoadError what="the language model providers" error={error} retry={() => void refetch()} />}
+      {error && <LoadError what="the providers" error={error} retry={() => void refetch()} />}
     </>
   );
 }
 
-/** ProviderNote says what is wrong with the provider a field names, if anything. */
-export function ProviderNote({ value }: { value: unknown }) {
+/** ProviderNote says what is wrong with the provider a field of a use
+ * names, if anything. */
+export function ProviderNote({ value, use }: { value: unknown; use: Use }) {
   const { data: providers } = useProviders();
   if (!providers) return null;
-  if (providers.length === 0) {
+  const named = typeof value === "string" && value ? providers.find((p) => p.name === value) : undefined;
+  if (named && !named.uses.includes(use)) {
+    return (
+      <span className="text-destructive-foreground">
+        {offersNone[use]}: {aKind[named.kind]} provider offers {use === "decision" ? "language" : "decision"} models
+        only, so what uses it cannot be built. Choose another, or add one in <ModelsLink>Models</ModelsLink>.
+      </span>
+    );
+  }
+  if (!providers.some((p) => p.uses.includes(use))) {
     return (
       <>
-        No provider is set yet: add one in <LLMLink>Language models</LLMLink>.
+        No provider {use === "decision" ? "that makes decisions" : "of language models"} is set yet: add one in{" "}
+        <ModelsLink>Models</ModelsLink>.
       </>
     );
   }
-  if (typeof value !== "string" || !value || providers.some((p) => p.name === value)) return null;
+  if (typeof value !== "string" || !value || named) return null;
   return (
     <span className="text-destructive-foreground">
-      Not configured in <LLMLink>Language models</LLMLink>: what uses it cannot be built until a provider of this name
-      is.
+      Not configured in <ModelsLink>Models</ModelsLink>: what uses it cannot be built until a provider of this name is.
     </span>
   );
 }
@@ -134,23 +156,27 @@ function ModelOption({ model }: { model: Model }) {
   );
 }
 
-/** ModelPicker names a model of the provider beside it: one of the models
- * last fetched from it, found by ID or display name, or any name typed. */
+/** ModelPicker names a model of a use of the provider beside it: one of the
+ * models last fetched from it, found by ID or display name, or any name
+ * typed. */
 export function ModelPicker({
   value,
+  use,
   provider: name,
   onChange,
   onBlur,
   labelling: a,
 }: {
   value: string;
+  use: Use;
   provider: unknown;
   onChange: (value: string) => void;
   onBlur?: () => void;
   labelling: Labelling;
 }) {
   const { data: providers } = useProviders();
-  const models = providers?.find((p) => p.name === name)?.models ?? [];
+  const provider = providers?.find((p) => p.name === name);
+  const models = provider ? modelsOf(provider, use) : [];
   // Opened, the list shows every model; typing narrows it.
   const [typed, setTyped] = useState(false);
   return (
@@ -216,19 +242,19 @@ export function ModelPicker({
 }
 
 /** ModelNote says how a model field's value stands against its provider's
- * list: what the list says of it, that it is not in the list, or where to
- * fetch one. */
-export function ModelNote({ value, provider: name }: { value: unknown; provider: unknown }) {
+ * list of the use: what the list says of it, that it is not in the list, or
+ * where to fetch one. */
+export function ModelNote({ value, use, provider: name }: { value: unknown; use: Use; provider: unknown }) {
   const { data: providers } = useProviders();
   const provider = providers?.find((p) => p.name === name);
-  if (!provider) return null; // the provider's own note says why
-  const state = modelState(typeof value === "string" ? value : "", provider);
+  if (!provider?.uses.includes(use)) return null; // the provider's own note says why
+  const state = modelState(typeof value === "string" ? value : "", provider, use);
   switch (state.kind) {
     case "no-list":
     case "empty":
       return provider.fetched_at ? null : (
         <>
-          No model list fetched from {provider.name}: fetch one in <LLMLink>Language models</LLMLink> to choose from it.
+          No model list fetched from {provider.name}: fetch one in <ModelsLink>Models</ModelsLink> to choose from it.
         </>
       );
     case "unlisted":

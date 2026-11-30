@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -57,17 +58,21 @@ func TestLoadConfigRejections(t *testing.T) {
 	}
 }
 
-func TestLLMProviders(t *testing.T) {
+// The models section builds each provider under its name and kind: a
+// language model provider is found by provider, a decision provider by
+// decider, and each says what a name of the other kind offers.
+func TestModelProviders(t *testing.T) {
 	t.Setenv("TEST_GEMINI_KEY", "k")
 	sys := newSystem(new(slog.LevelVar), otogi.NopRecorder{}, slog.New(slog.DiscardHandler))
-	settings := llmSettings{
+	settings := modelsSettings{
 		Gemini: map[string]geminiSettings{
 			"gemini":      {APIKey: "${TEST_GEMINI_KEY}", BaseURL: "https://gateway.example/gemini"},
 			"gemini-free": {APIKey: "${TEST_GEMINI_KEY}"},
 		},
-		OpenAI: map[string]openAISettings{"deepseek": {APIKey: "${TEST_GEMINI_KEY}", BaseURL: "https://api.deepseek.com"}},
+		OpenAI:   map[string]openAISettings{"deepseek": {APIKey: "${TEST_GEMINI_KEY}", BaseURL: "https://api.deepseek.com"}},
+		TypeSafe: map[string]typeSafeSettings{"jev": {APIKey: "${TEST_GEMINI_KEY}"}},
 	}
-	if _, err := sys.applyLLM(settings, os.LookupEnv); err != nil {
+	if _, err := sys.applyModels(settings, os.LookupEnv); err != nil {
 		t.Fatal(err)
 	}
 	for name, kind := range map[string]string{"gemini": "gemini", "gemini-free": "gemini", "deepseek": "openai"} {
@@ -75,11 +80,51 @@ func TestLLMProviders(t *testing.T) {
 		if p == nil || err != nil {
 			t.Fatalf("%s: %v, %v", name, p, err)
 		}
-		if got := providerOf(name, p).Kind; got != kind {
+		if got := sys.models.Load().kinds[name]; got != kind {
 			t.Errorf("%s: kind %s, want %s", name, got, kind)
 		}
+		if _, err := sys.decider(name); err == nil || !strings.Contains(err.Error(), "makes no decisions") {
+			t.Errorf("decider %s: %v, want that it makes none", name, err)
+		}
 	}
-	if _, err := sys.provider("openai"); err == nil || !strings.Contains(err.Error(), `"openai"`) {
-		t.Fatalf("openai: %v, want an error naming it", err)
+	if d, err := sys.decider("jev"); d == nil || err != nil {
+		t.Fatalf("decider jev: %v, %v", d, err)
+	}
+	if _, err := sys.provider("jev"); err == nil || !strings.Contains(err.Error(), "offers no language models") {
+		t.Errorf("provider jev: %v, want that it offers none", err)
+	}
+	if got := providerOf("jev", kindTypeSafe); !slices.Equal(got.Uses, []string{"decision"}) || got.Kind != "typesafe" {
+		t.Errorf("jev as the API shows it: %+v", got)
+	}
+	for _, find := range []func(string) error{
+		func(n string) error { _, err := sys.provider(n); return err },
+		func(n string) error { _, err := sys.decider(n); return err },
+	} {
+		if err := find("openai"); err == nil || !strings.Contains(err.Error(), `"openai" is not among the providers set in Models`) {
+			t.Fatalf("openai: %v, want an error naming it", err)
+		}
+	}
+}
+
+// No two providers share a name, whatever their kinds.
+func TestModelProviderNamesAreOneEach(t *testing.T) {
+	settings := modelsSettings{
+		Gemini:   map[string]geminiSettings{"main": {APIKey: "${K}"}},
+		OpenAI:   map[string]openAISettings{"main": {APIKey: "${K}", BaseURL: "https://d.test"}, "ds": {APIKey: "${K}", BaseURL: "https://d.test"}},
+		TypeSafe: map[string]typeSafeSettings{"main": {APIKey: "${K}", BaseURL: "ftp://t.test"}, "Jev": {APIKey: "${K}"}, "ds": {APIKey: "${K}"}},
+	}
+	var got []string
+	for _, err := range settings.validate() {
+		got = append(got, err.Error())
+	}
+	want := []string{
+		"openai.main: a Gemini provider has the name",
+		"typesafe.Jev: want a name of lowercase letters, digits, - and _",
+		"typesafe.ds: an OpenAI-compatible provider has the name",
+		"typesafe.main: a Gemini provider has the name",
+		`typesafe.main.base_url: "ftp://t.test": want an absolute http(s) URL`,
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("errors =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }

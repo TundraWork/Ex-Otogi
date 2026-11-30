@@ -46,7 +46,7 @@ test("a field's reference the list lacks is offered as missing", () => {
 });
 
 test("a reference with system: names a section, and a module's ID names none", () => {
-  assert.equal(sectionOf("system:llm"), "llm");
+  assert.equal(sectionOf("system:models"), "models");
   assert.equal(sectionOf("chat"), undefined);
 });
 
@@ -59,11 +59,11 @@ test("a secret's new value restarts the modules that refer to it, by name", () =
 test("a secret the providers refer to restarts the modules that use one, unnamed", () => {
   assert.equal(
     restartNote([], true),
-    "The language model providers are rebuilt with it, and the running modules that use one restart.",
+    "The providers in Models are rebuilt with it, and the running modules that use one restart.",
   );
   assert.equal(
     restartNote(["todou"], true),
-    "todou restarts with it at once. The language model providers are rebuilt with it, and the running modules that use one restart.",
+    "todou restarts with it at once. The providers in Models are rebuilt with it, and the running modules that use one restart.",
   );
 });
 

@@ -25,7 +25,7 @@ import { Route as AppModulesModuleRouteImport } from './routes/_app/modules/$mod
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings/index'
 import { Route as AppSettingsAccountsRouteImport } from './routes/_app/settings/accounts'
 import { Route as AppSettingsGeneralRouteImport } from './routes/_app/settings/general'
-import { Route as AppSettingsLlmRouteImport } from './routes/_app/settings/llm'
+import { Route as AppSettingsModelsRouteImport } from './routes/_app/settings/models'
 import { Route as AppSettingsProcessRouteImport } from './routes/_app/settings/process'
 import { Route as AppSettingsSecretsRouteImport } from './routes/_app/settings/secrets'
 import { Route as AppSettingsStartupRouteImport } from './routes/_app/settings/startup'
@@ -109,9 +109,9 @@ const AppSettingsGeneralRoute = AppSettingsGeneralRouteImport.update({
   path: '/general',
   getParentRoute: () => AppSettingsRoute,
 } as any)
-const AppSettingsLlmRoute = AppSettingsLlmRouteImport.update({
-  id: '/llm',
-  path: '/llm',
+const AppSettingsModelsRoute = AppSettingsModelsRouteImport.update({
+  id: '/models',
+  path: '/models',
   getParentRoute: () => AppSettingsRoute,
 } as any)
 const AppSettingsProcessRoute = AppSettingsProcessRouteImport.update({
@@ -143,7 +143,7 @@ export interface FileRoutesByFullPath {
   '/modules/$module': typeof AppModulesModuleRoute
   '/settings/accounts': typeof AppSettingsAccountsRoute
   '/settings/general': typeof AppSettingsGeneralRoute
-  '/settings/llm': typeof AppSettingsLlmRoute
+  '/settings/models': typeof AppSettingsModelsRoute
   '/settings/process': typeof AppSettingsProcessRoute
   '/settings/secrets': typeof AppSettingsSecretsRoute
   '/settings/startup': typeof AppSettingsStartupRoute
@@ -161,7 +161,7 @@ export interface FileRoutesByTo {
   '/modules/$module': typeof AppModulesModuleRoute
   '/settings/accounts': typeof AppSettingsAccountsRoute
   '/settings/general': typeof AppSettingsGeneralRoute
-  '/settings/llm': typeof AppSettingsLlmRoute
+  '/settings/models': typeof AppSettingsModelsRoute
   '/settings/process': typeof AppSettingsProcessRoute
   '/settings/secrets': typeof AppSettingsSecretsRoute
   '/settings/startup': typeof AppSettingsStartupRoute
@@ -184,7 +184,7 @@ export interface FileRoutesById {
   '/_app/modules/$module': typeof AppModulesModuleRoute
   '/_app/settings/accounts': typeof AppSettingsAccountsRoute
   '/_app/settings/general': typeof AppSettingsGeneralRoute
-  '/_app/settings/llm': typeof AppSettingsLlmRoute
+  '/_app/settings/models': typeof AppSettingsModelsRoute
   '/_app/settings/process': typeof AppSettingsProcessRoute
   '/_app/settings/secrets': typeof AppSettingsSecretsRoute
   '/_app/settings/startup': typeof AppSettingsStartupRoute
@@ -207,7 +207,7 @@ export interface FileRouteTypes {
     | '/modules/$module'
     | '/settings/accounts'
     | '/settings/general'
-    | '/settings/llm'
+    | '/settings/models'
     | '/settings/process'
     | '/settings/secrets'
     | '/settings/startup'
@@ -225,7 +225,7 @@ export interface FileRouteTypes {
     | '/modules/$module'
     | '/settings/accounts'
     | '/settings/general'
-    | '/settings/llm'
+    | '/settings/models'
     | '/settings/process'
     | '/settings/secrets'
     | '/settings/startup'
@@ -247,7 +247,7 @@ export interface FileRouteTypes {
     | '/_app/modules/$module'
     | '/_app/settings/accounts'
     | '/_app/settings/general'
-    | '/_app/settings/llm'
+    | '/_app/settings/models'
     | '/_app/settings/process'
     | '/_app/settings/secrets'
     | '/_app/settings/startup'
@@ -375,11 +375,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsGeneralRouteImport
       parentRoute: typeof AppSettingsRoute
     }
-    '/_app/settings/llm': {
-      id: '/_app/settings/llm'
-      path: '/llm'
-      fullPath: '/settings/llm'
-      preLoaderRoute: typeof AppSettingsLlmRouteImport
+    '/_app/settings/models': {
+      id: '/_app/settings/models'
+      path: '/models'
+      fullPath: '/settings/models'
+      preLoaderRoute: typeof AppSettingsModelsRouteImport
       parentRoute: typeof AppSettingsRoute
     }
     '/_app/settings/process': {
@@ -437,7 +437,7 @@ const AppModulesRouteWithChildren = AppModulesRoute._addFileChildren(
 interface AppSettingsRouteChildren {
   AppSettingsAccountsRoute: typeof AppSettingsAccountsRoute
   AppSettingsGeneralRoute: typeof AppSettingsGeneralRoute
-  AppSettingsLlmRoute: typeof AppSettingsLlmRoute
+  AppSettingsModelsRoute: typeof AppSettingsModelsRoute
   AppSettingsProcessRoute: typeof AppSettingsProcessRoute
   AppSettingsSecretsRoute: typeof AppSettingsSecretsRoute
   AppSettingsStartupRoute: typeof AppSettingsStartupRoute
@@ -447,7 +447,7 @@ interface AppSettingsRouteChildren {
 const AppSettingsRouteChildren: AppSettingsRouteChildren = {
   AppSettingsAccountsRoute: AppSettingsAccountsRoute,
   AppSettingsGeneralRoute: AppSettingsGeneralRoute,
-  AppSettingsLlmRoute: AppSettingsLlmRoute,
+  AppSettingsModelsRoute: AppSettingsModelsRoute,
   AppSettingsProcessRoute: AppSettingsProcessRoute,
   AppSettingsSecretsRoute: AppSettingsSecretsRoute,
   AppSettingsStartupRoute: AppSettingsStartupRoute,

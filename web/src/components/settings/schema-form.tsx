@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { reading } from "@/lib/duration";
-import { sibling, toolModules } from "@/lib/llm";
+import { fieldUse, sibling, toolModules } from "@/lib/llm";
 import { cn, textLink } from "@/lib/utils";
 import { modulesQuery } from "@/queries/modules";
 import { usePeopleNames } from "@/queries/people";
@@ -220,7 +220,9 @@ function SchemaField({ schema, name, title, required, locked }: FieldProps & { l
     locked ||
     s.items?.format === "tool-module" ||
     s.items?.format === "sticker-pack" ||
-    ["secret", "llm-provider", "llm-model", "llm-thinking", "actor"].includes(s.format ?? "");
+    fieldUse(s.format) !== undefined ||
+    ["secret", "llm-thinking", "actor"].includes(s.format ?? "");
+  const names = fieldUse(s.format);
   return (
     <form.Field name={name}>
       {(field: AnyFieldApi) => (
@@ -238,8 +240,8 @@ function SchemaField({ schema, name, title, required, locked }: FieldProps & { l
               </span>
             ) : s.format === "secret" ? (
               <SecretNote value={field.state.value} />
-            ) : s.format === "llm-provider" ? (
-              <ProviderNote value={field.state.value} />
+            ) : names?.names === "provider" ? (
+              <ProviderNote value={field.state.value} use={names.use} />
             ) : s.format === "actor" ? (
               <ActorNote value={field.state.value} />
             ) : s.items?.format === "tool-module" ? (
@@ -251,8 +253,8 @@ function SchemaField({ schema, name, title, required, locked }: FieldProps & { l
                 packs={field.state.value}
                 max={Number(beside.stickers.max ?? schemaAt(root, sibling(name, "max_stickers"))?.default ?? 0)}
               />
-            ) : s.format === "llm-model" ? (
-              <ModelNote value={field.state.value} provider={beside.provider} />
+            ) : names?.names === "model" ? (
+              <ModelNote value={field.state.value} use={names.use} provider={beside.provider} />
             ) : (
               s.format === "llm-thinking" && (
                 <ThinkingNote value={field.state.value} provider={beside.provider} model={beside.model} />
@@ -279,8 +281,8 @@ function SchemaField({ schema, name, title, required, locked }: FieldProps & { l
   );
 }
 
-/** Beside is what a field reads from the fields beside it: an llm-model
- * field the provider, an llm-thinking field the provider and the model (see
+/** Beside is what a field reads from the fields beside it: a model field
+ * the provider, an llm-thinking field the provider and the model (see
  * lib/llm), and one with an x-placeholder all of them, its siblings. */
 type Beside = { provider?: unknown; model?: unknown; siblings?: unknown; stickers?: StickerSiblings };
 
@@ -290,8 +292,8 @@ type StickerSiblings = { stickers: unknown; max: unknown; name: unknown; label: 
 
 function useBeside(form: SettingsForm, name: string, schema: JSONSchema): Beside {
   const format = schema.format;
-  const llm = format?.startsWith("llm-") && format !== "llm-provider";
-  const provider = useStore(form.store, (s) => (llm ? getBy(s.values, sibling(name, "provider")) : undefined));
+  const ofProvider = fieldUse(format)?.names === "model" || format === "llm-thinking";
+  const provider = useStore(form.store, (s) => (ofProvider ? getBy(s.values, sibling(name, "provider")) : undefined));
   const model = useStore(form.store, (s) =>
     format === "llm-thinking" ? getBy(s.values, sibling(name, "model")) : undefined,
   );
@@ -551,11 +553,21 @@ function Control({
   if (schema.format === "secret") {
     return <SecretPicker value={text} onChange={onChange} onBlur={onBlur} labelling={a} />;
   }
-  if (schema.format === "llm-provider") {
-    return <ProviderPicker value={text} onChange={onChange} onBlur={onBlur} labelling={a} />;
+  const names = fieldUse(schema.format);
+  if (names?.names === "provider") {
+    return <ProviderPicker value={text} use={names.use} onChange={onChange} onBlur={onBlur} labelling={a} />;
   }
-  if (schema.format === "llm-model") {
-    return <ModelPicker value={text} provider={beside?.provider} onChange={onChange} onBlur={onBlur} labelling={a} />;
+  if (names?.names === "model") {
+    return (
+      <ModelPicker
+        value={text}
+        use={names.use}
+        provider={beside?.provider}
+        onChange={onChange}
+        onBlur={onBlur}
+        labelling={a}
+      />
+    );
   }
   if (schema.format === "actor" && !locked) {
     return <ActorPicker value={text} onChange={onChange} onBlur={onBlur} labelling={a} />;
