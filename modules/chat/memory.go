@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/TundraWork/Ex-Otogi/pkg/llm"
@@ -328,6 +329,48 @@ func (t *tagger) tag(actor, name string) string {
 	return tag
 }
 
+// isTag reports whether s is a tag as tagger gives them: p and a number.
+func isTag(s string) bool {
+	return len(s) >= 2 && s[0] == 'p' && strings.Trim(s[1:], "0123456789") == ""
+}
+
+// named is the tags of the people a memory model named where their tags
+// go: s as a whole if it names one person, else each part of it between
+// spaces and commas that does. A name is one of a request's people as
+// shown, without the marks of their standing, or either half of a name the
+// people list gives with the platform's after it in brackets. One naming
+// no one of the request, or more than one, is unknown.
+func (t *tagger) named(s string) (tags, unknown []string) {
+	who := map[string][]string{}
+	for actor, shown := range t.names {
+		bare := bareName(shown)
+		forms := []string{shown, bare}
+		if listed, platform, ok := strings.Cut(strings.TrimSuffix(bare, ")"), " ("); ok && strings.HasSuffix(bare, ")") {
+			forms = append(forms, listed, platform)
+		}
+		for _, f := range forms {
+			if !slices.Contains(who[f], actor) {
+				who[f] = append(who[f], actor)
+			}
+		}
+	}
+	if actors := who[s]; len(actors) == 1 {
+		return []string{t.tags[actors[0]]}, nil
+	} else if len(actors) > 1 {
+		return nil, []string{s}
+	}
+	for _, n := range strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || strings.ContainsRune(",，、", r) }) {
+		if actors := who[n]; len(actors) == 1 {
+			if tag := t.tags[actors[0]]; !slices.Contains(tags, tag) {
+				tags = append(tags, tag)
+			}
+			continue
+		}
+		unknown = append(unknown, n)
+	}
+	return tags, unknown
+}
+
 // consolidate takes a batch into its agent's memory.
 func (m *Module) consolidate(ctx context.Context, b memoryBatch) (memoryOutcome, error) {
 	started := m.now()
@@ -504,10 +547,18 @@ type memoryOp struct {
 	kind  byte
 	ids   []int64
 	tags  []string
+	names string // on a + line, what is written where the tags go besides tags
 	class memoryClass
 	text  string
 	raw   string
+	loose string // how a + line not written as asked was read: looseUntagged or looseNamed
 }
+
+// The ways a + line not written as asked is read.
+const (
+	looseUntagged = "untagged" // "+ group | ...": the class where the tags go, no tags
+	looseNamed    = "named"    // "+ Alice | event | ...": people named where their tags go
+)
 
 // parseMemory reads a memory answer: its operations, whether it says none,
 // and the lines it could not take, each with why.
@@ -540,13 +591,22 @@ func parseOp(l string) (op memoryOp, why string) {
 	fields := strings.Fields(head)
 	switch op.kind {
 	case '+':
+		var names []string
 		for _, f := range fields {
-			if len(f) < 2 || f[0] != 'p' || strings.Trim(f[1:], "0123456789") != "" {
-				return op, notAChange
-			}
-			if !slices.Contains(op.tags, f) {
+			if !isTag(f) {
+				names = append(names, f)
+			} else if !slices.Contains(op.tags, f) {
 				op.tags = append(op.tags, f)
 			}
+		}
+		// The class where the tags go, with no other |: the empty tags of an
+		// entry about the chat as a whole left out.
+		if c, isClass := classNamed(head); isClass && len(fields) == 1 && !strings.Contains(text, "|") {
+			op.class, op.loose = c, looseUntagged
+			if op.text = entryText(text); op.text == "" {
+				return op, notAChange
+			}
+			return op, ""
 		}
 		name, text, ok := strings.Cut(text, "|")
 		if op.text = entryText(text); !ok || op.text == "" {
@@ -554,6 +614,9 @@ func parseOp(l string) (op memoryOp, why string) {
 		}
 		if op.class, ok = classNamed(name); !ok {
 			return op, fmt.Sprintf("no class %q", strings.TrimSpace(name))
+		}
+		if len(names) > 0 {
+			op.names, op.loose = strings.Join(names, " "), looseNamed
 		}
 		return op, ""
 	case '~', '-', '=':
@@ -610,13 +673,14 @@ func entryText(s string) string {
 // memoryReport is what a memory answer did, for the record.
 type memoryReport struct {
 	added, updated, merged, deleted []map[string]any
-	missing                         []string // operations naming entries or people not there
-	refused                         []string // operations changing the operator's entries
+	missing                         []string         // operations naming entries or people not there
+	refused                         []string         // operations changing the operator's entries
+	loose                           []map[string]any // + lines taken though not written as asked
 }
 
 func (r memoryReport) payload() map[string]any {
 	out := map[string]any{}
-	for k, v := range map[string][]map[string]any{"added": r.added, "updated": r.updated, "merged": r.merged, "deleted": r.deleted} {
+	for k, v := range map[string][]map[string]any{"added": r.added, "updated": r.updated, "merged": r.merged, "deleted": r.deleted, "loose": r.loose} {
 		if len(v) > 0 {
 			out[k] = v
 		}
@@ -653,9 +717,25 @@ func applyMemory(book []memoryEntry, ops []memoryOp, t *tagger, now time.Time) (
 		}
 		switch op.kind {
 		case '+':
+			tags := op.tags
+			if op.loose != "" {
+				loose := map[string]any{"line": op.raw, "as": op.loose}
+				if op.names != "" {
+					named, unknown := t.named(op.names)
+					for _, tag := range named {
+						if !slices.Contains(tags, tag) {
+							tags = append(slices.Clip(tags), tag)
+						}
+					}
+					if len(unknown) > 0 {
+						loose["dropped"] = unknown
+					}
+				}
+				r.loose = append(r.loose, loose)
+			}
 			people := map[string]string{}
 			var names []string
-			for _, tag := range op.tags {
+			for _, tag := range tags {
 				id := t.ids[tag]
 				people[id] = t.names[id]
 				names = append(names, t.names[id])
@@ -729,7 +809,8 @@ Entries marked kept were written by the operator: change none of them.
 Lines from {agent} (this account) are what {agent} said.
 Earlier and later messages are only there to understand the messages to take; note nothing from them.
 Answer only with lines, one change each:
-+ p1 p2 | person | a new entry under its class, about the people tagged p1 and p2 in the messages (no tags for the chat as a whole)
++ p1 p2 | person | a new entry under its class, about the people tagged p1 and p2 in the messages
++ | group | a new entry about the chat as a whole, its tags left empty but not left out
 ~ 12 | entry 12 rewritten
 = 12 15 | entries 12 and 15 merged into one, kept as 12
 - 12

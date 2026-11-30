@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -272,6 +273,102 @@ func TestMemoryAnswerLeavesOutWhatTheBookShows(t *testing.T) {
 		if ops, _, bad := parseMemory(line); len(ops) != 0 || len(bad) != 1 {
 			t.Errorf("%q: %+v %v", line, ops, bad)
 		}
+	}
+}
+
+// A new entry written with the class where the tags go, or with people
+// named there, is taken as about no one, or about those of the request the
+// names stand for each alone; the names that do not are left out, and the
+// record shows every line so read.
+func TestMemoryTakesNewEntriesNotWrittenAsAsked(t *testing.T) {
+	tg := newTagger()
+	for _, p := range [][2]string{
+		{"user:kobayashi", "小林"},
+		{"user:owner", "主人 (美波里Arashi) " + ownerMark + " " + operatorMark},
+		{"user:alex1", "Alex"},
+		{"user:alex2", "Alex"},
+		{"user:coffee", "咖啡"},
+	} {
+		tg.tag(p[0], p[1])
+	}
+	for _, c := range []struct {
+		line    string
+		class   string
+		people  []string
+		as      string
+		dropped string
+	}{
+		// As answered on Eku's chats.
+		{"+ group | 「别担心，我已经睡着了」在2026-11-30凌晨被美波里Arashi、森其的风火、榴莲玖茶喵复读", "group", nil, looseUntagged, ""},
+		{"+ 小林 | event | 小林2026-11-30发业主群截图：930业主腿骨折仍跳绳，被830投诉", "event", []string{"user:kobayashi"}, looseNamed, ""},
+		// A name with a space in it, as shown, without its marks, or either half.
+		{"+ 主人 (美波里Arashi) ⟦group owner⟧ ⟦operator⟧ | person | 主人住在东京", "person", []string{"user:owner"}, looseNamed, ""},
+		{"+ 主人 (美波里Arashi) | person | 主人住在东京", "person", []string{"user:owner"}, looseNamed, ""},
+		{"+ 美波里Arashi | person | 主人住在东京", "person", []string{"user:owner"}, looseNamed, ""},
+		{"+ 主人 小林 | event | 主人和小林约了周六", "event", []string{"user:kobayashi", "user:owner"}, looseNamed, ""},
+		{"+ 小林、咖啡 | group | 小林叫咖啡师傅", "group", []string{"user:coffee", "user:kobayashi"}, looseNamed, ""},
+		// Two of the request go by it: no one is guessed.
+		{"+ Alex | event | Alex 搬家了", "event", nil, looseNamed, "[Alex]"},
+		{"+ Alex 小林 | event | Alex 和小林吵架", "event", []string{"user:kobayashi"}, looseNamed, "[Alex]"},
+		// Only in the memory, not in the request.
+		{"+ Carol 小林 | event | Carol 和小林吵架", "event", []string{"user:kobayashi"}, looseNamed, "[Carol]"},
+		// Tags and names together: each read as it is.
+		{"+ p5 小林 | group | 小林叫咖啡师傅", "group", []string{"user:coffee", "user:kobayashi"}, looseNamed, ""},
+		// Written as asked.
+		{"+ | group | 群里周五一起打游戏", "group", nil, "", ""},
+		{"+ p1 | event | 小林搬家了", "event", []string{"user:kobayashi"}, "", ""},
+	} {
+		ops, _, bad := parseMemory(c.line)
+		if len(bad) > 0 || len(ops) != 1 {
+			t.Errorf("%q: %+v %v", c.line, ops, bad)
+			continue
+		}
+		_, r, book := applyMemory(nil, ops, tg, noteDay)
+		if len(book) != 1 {
+			t.Errorf("%q: %+v", c.line, r)
+			continue
+		}
+		var people []string
+		for id := range book[0].People {
+			people = append(people, id)
+		}
+		slices.Sort(people)
+		if book[0].Class != c.class || !slices.Equal(people, c.people) {
+			t.Errorf("%q: class %s people %v, want %s %v", c.line, book[0].Class, people, c.class, c.people)
+		}
+		loose := fmt.Sprint(r.payload()["loose"])
+		if c.as == "" {
+			if loose != "<nil>" {
+				t.Errorf("%q: recorded as loose: %s", c.line, loose)
+			}
+			continue
+		}
+		if !strings.Contains(loose, "as:"+c.as) || !strings.Contains(loose, "line:"+c.line) {
+			t.Errorf("%q: loose %s", c.line, loose)
+		}
+		if dropped := fmt.Sprint(r.loose[0]["dropped"]); c.dropped != "" && dropped != c.dropped || c.dropped == "" && r.loose[0]["dropped"] != nil {
+			t.Errorf("%q: dropped %s, want %s", c.line, dropped, c.dropped)
+		}
+	}
+	// Read so only with no other |, and a tag not of the request still
+	// leaves the line out.
+	for line, why := range map[string]string{
+		"+ event | 小林 | 小林搬家了":    `no class "小林"`,
+		"+ p9 小林 | event | 小林搬家了": "",
+	} {
+		ops, _, bad := parseMemory(line)
+		if why != "" {
+			if len(ops) != 0 || !strings.Contains(fmt.Sprint(bad), why) {
+				t.Errorf("%q: %+v %v", line, ops, bad)
+			}
+			continue
+		}
+		if _, r, _ := applyMemory(nil, ops, tg, noteDay); len(r.added) != 0 || len(r.missing) != 1 {
+			t.Errorf("%q: %+v", line, r)
+		}
+	}
+	if !strings.Contains(consolidateRules, "\n+ | group | ") {
+		t.Error("the rules show no entry about the chat as a whole with its tags left empty")
 	}
 }
 
