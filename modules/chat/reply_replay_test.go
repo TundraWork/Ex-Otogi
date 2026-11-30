@@ -60,7 +60,7 @@ type replyResult struct {
 	Tools    []toolCall       `json:"tools,omitempty"`    // the functions it called, in order
 	Builtins []string         `json:"builtins,omitempty"` // the provider's own tools it used, such as google_search
 	Reply    any              `json:"reply,omitempty"`    // the chat.reply record
-	Requests []map[string]any `json:"requests,omitempty"` // each llm record, without the system prompt, messages, and tools
+	Requests []map[string]any `json:"requests,omitempty"` // each llm record, without the system prompt and the tools declared: what the model was asked and answered
 	Records  []string         `json:"records"`            // the kinds of every record written
 	Error    string           `json:"error,omitempty"`
 	TookMS   int64            `json:"took_ms"` // from the first message to the end, as the chat saw it
@@ -241,7 +241,10 @@ func replayScene(t *testing.T, c Config, s replyScene, stickers []mediasvc.Stick
 		p.Thinking = v
 	}
 	if p.Memory != nil {
-		p.Memory.Provider, p.Memory.Model = "replay", p.Model
+		// A copy: the scenes run at once, and c is theirs alike.
+		memory := *p.Memory
+		memory.Provider, memory.Model = "replay", p.Model
+		p.Memory = &memory
 	}
 	c.Profiles = []ProfileConfig{p}
 	res.Model = p.Model
@@ -356,7 +359,7 @@ func replayIn(t *testing.T, c Config, p ProfileConfig, s replyScene, stickers []
 		kept := map[string]any{"kind": r.Kind, "outcome": r.Outcome, "duration_ms": r.Duration.Milliseconds()}
 		res.RequestsMS += r.Duration.Milliseconds()
 		for k, v := range payload {
-			if k != "system" && k != "messages" && k != "tools" {
+			if k != "system" && k != "tools" {
 				kept[k] = v
 			}
 		}
