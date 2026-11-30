@@ -44,9 +44,10 @@ const root: JSONSchema = {
     Person: {
       type: "object",
       required: ["user"],
-      "x-order": ["user", "name", "factor"],
+      "x-order": ["user", "label", "name", "factor"],
       properties: {
         user: { type: "string", format: "actor" },
+        label: { type: "string" },
         name: { type: "string" },
         factor: { type: "number", maximum: 10 },
       },
@@ -146,6 +147,19 @@ test("itemTitle of an item without a name is the name of the person it names, wh
   assert.equal(itemTitle(person, { user: "telegram:user:1" }, names), "Alice");
   assert.equal(itemTitle(person, { user: "telegram:user:1", name: "Tundra" }, names), "Tundra");
   assert.equal(itemTitle(person, { user: "telegram:user:2" }, names), "telegram:user:2");
+});
+
+test("itemTitle of a person is their label before their name; other items keep their name first", () => {
+  const person = root.$defs?.Person as JSONSchema;
+  const names = new Map([["telegram:user:1", "Alice"]]);
+  assert.equal(
+    itemTitle(person, { user: "telegram:user:1", label: "Alice from work", name: "Tundra" }, names),
+    "Alice from work",
+  );
+  assert.equal(itemTitle(person, { user: "telegram:user:2", label: "Bob" }, names), "Bob");
+  assert.equal(itemTitle(person, { user: "telegram:user:1", label: "", name: "Tundra" }, names), "Tundra");
+  const profile: JSONSchema = { type: "object", properties: { name: { type: "string" }, label: { type: "string" } } };
+  assert.equal(itemTitle(profile, { name: "otogi", label: "Otogi" }), "otogi");
 });
 
 test("removedFrom moves the paths of the items after a removed one up one, and drops its own", () => {

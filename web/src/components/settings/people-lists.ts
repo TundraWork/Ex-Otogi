@@ -42,14 +42,15 @@ const idOf = (list: PeopleList, item: unknown): unknown =>
   list.person ? (item as Record<string, unknown> | null)?.[list.person] : item;
 
 /** listed is where the person of id is in the list of settings: the item's
- * place, and its own name, as list items are titled by it. An item without
- * one is called by the person, whom the chat's page names already. */
+ * place, and its own name, its label before its name, as list items are
+ * titled by them (itemTitle). An item without either is called by the
+ * person, whom the chat's page names already. */
 export function listed(list: PeopleList, settings: unknown, id: string): { index: number; name?: string } | undefined {
   const items = itemsOf((settings as Record<string, unknown> | null)?.[list.key]);
   const index = items.findIndex((item) => idOf(list, item) === id);
   if (index < 0) return undefined;
   const item = (list.person ? items[index] : {}) as Record<string, unknown>;
-  const name = ["name", "label"]
+  const name = ["label", "name"]
     .filter((k) => k !== list.person)
     .map((k) => item[k])
     .find((v): v is string => typeof v === "string" && v !== "");

@@ -24,9 +24,10 @@ const chat: JSONSchema = {
     },
     Person: {
       type: "object",
-      "x-order": ["user", "name", "note", "threshold_factor"],
+      "x-order": ["user", "label", "name", "note", "threshold_factor"],
       properties: {
         user: { type: "string", format: "actor" },
+        label: { type: "string" },
         name: { type: "string" },
         note: { type: "string", format: "text" },
         threshold_factor: { type: "number" },
@@ -68,11 +69,14 @@ test("a person is listed by their ID, with the item's own name, never their own 
     people: [
       { user: "qq:user:A1", name: "小林", note: "the owner" },
       { user: "qq:user:B2", threshold_factor: 0.9 },
+      { user: "qq:user:D4", label: "小林's sister", name: "林林" },
     ],
   };
   assert.deepEqual(listed(people, settings, "qq:user:A1"), { index: 0, name: "小林" });
   // Without a name of its own, the item is called by the person: no name to add.
   assert.deepEqual(listed(people, settings, "qq:user:B2"), { index: 1, name: undefined });
+  // A label names the item before its name does, as it titles the item.
+  assert.deepEqual(listed(people, settings, "qq:user:D4"), { index: 2, name: "小林's sister" });
   assert.equal(listed(people, settings, "qq:user:C3"), undefined);
   assert.equal(listed(people, {}, "qq:user:A1"), undefined);
 
@@ -105,7 +109,7 @@ test("a person is added once: a new item naming them, or their ID; one listed al
 
 test("the field to fill after the person is the first other one of an item; a list of people has none", () => {
   const people = only(chat);
-  assert.equal(personField(people), "name");
+  assert.equal(personField(people), "label");
   const operators = only(general);
   assert.equal(personField(operators), undefined);
 });

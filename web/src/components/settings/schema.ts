@@ -220,11 +220,14 @@ export function blank(root: JSONSchema, s: JSONSchema): unknown {
 }
 
 /** itemTitle names a list item by its name, its model, or else the first
- * value it has; an item with none has no title. A field of format actor is
- * the person's name in people, by ID, when it has theirs. */
+ * value it has; an item with none has no title. An item naming a person (it
+ * has a field of format actor) is named by its label, the operators' own name
+ * for them, before its name, what agents call them. A field of format actor
+ * is the person's name in people, by ID, when it has theirs. */
 export function itemTitle(s: JSONSchema, value: unknown, people?: ReadonlyMap<string, string>): string | undefined {
   const item = (value ?? {}) as Record<string, unknown>;
-  for (const key of ["name", "label", "model", ...properties(s).map(([k]) => k)]) {
+  const names = properties(s).some(([, p]) => p.format === "actor") ? ["label", "name"] : ["name", "label"];
+  for (const key of [...names, "model", ...properties(s).map(([k]) => k)]) {
     const v = item[key];
     if (typeof v === "string" && v && s.properties?.[key]?.format === "actor") return people?.get(v) || v;
     if ((typeof v === "string" && v) || typeof v === "number") return String(v);

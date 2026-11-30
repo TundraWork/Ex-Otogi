@@ -26,12 +26,14 @@ type Config struct {
 	DescribeWait  DescribeWait    `json:"describe_wait,omitzero" doc:"How long a message waits for the media module to describe its media, for agents that read descriptions. Only a limit: a message waits no longer than its descriptions take, and one without media does not wait."`
 	Profiles      []ProfileConfig `json:"profiles" minItems:"1" ordered:"true" doc:"The agents. Each answers in the chats on its allowlist."`
 	Tools         []string        `json:"tools,omitempty" format:"tool-module" doc:"Modules whose tools agents may use. Each gets a list of the chats where agents are offered its tools; a chat on none of them gets none."`
-	People        []PersonConfig  `json:"people,omitempty" doc:"People agents know by more than the name the platform gives them. Everyone else is called by that name, has no note, and a threshold factor of 1."`
+	People        []PersonConfig  `json:"people,omitempty" doc:"People agents know by more than the name the platform gives them, and people you give a label to know them by. Everyone else is called by that name, has no note, and a threshold factor of 1."`
 }
 
-// PersonConfig is what agents know about one person.
+// PersonConfig is what agents know about one person, and the operators'
+// label for them, which agents never see.
 type PersonConfig struct {
 	User            string  `json:"user" minLength:"1" format:"actor" doc:"The person: the platform (qq or telegram), a colon, and their sender ID as a chat's People list shows it, such as telegram:user:123456789. A QQ ID is the same in every chat; the same person on another platform is another entry."`
+	Label           string  `json:"label,omitempty" doc:"A name for you to know them by: the panel lists them by it. Agents never see it."`
 	Name            string  `json:"name,omitempty" doc:"What agents call them, in place of the name the platform gives; that name follows in parentheses where it differs, since people mention them by it."`
 	Note            string  `json:"note,omitempty" format:"text" doc:"Who they are, told to agents where they appear in the conversation: for example the owner, or a friend of the owner's who talks about VRChat. Agents may repeat it, in any chat the person is in."`
 	ThresholdFactor float64 `json:"threshold_factor,omitempty" minimum:"0.1" maximum:"10" default:"1" doc:"Multiplies the judgment thresholds of their messages: below 1 their messages wake agents more easily, above 1 less. Past 1, judgments are not asked about their messages and never wake agents for them; mentions and replies still do."`

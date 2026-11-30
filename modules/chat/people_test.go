@@ -26,7 +26,7 @@ func TestPeopleConfig(t *testing.T) {
 	providers := func(string) (llm.Provider, error) { return &provider{}, nil }
 	base := []ProfileConfig{{Name: "a", Keywords: []string{"a"}, Provider: "p", Model: "m"}}
 	m, err := New(Config{Profiles: base, People: []PersonConfig{
-		{User: "qq:user:7C2E", Name: " 苗润 ", Note: "the owner's\nfriend", ThresholdFactor: 0.9},
+		{User: "qq:user:7C2E", Label: "Miao from the VRChat group", Name: " 苗润 ", Note: "the owner's\nfriend", ThresholdFactor: 0.9},
 		{User: "telegram:user:7"},
 	}}, providers, nil)
 	if err != nil {
@@ -131,6 +131,41 @@ func TestNotesInPrivateChatsAndWithoutContext(t *testing.T) {
 	text := lastUserText(h.llm["p"].requests[1])
 	if !strings.HasPrefix(text, "About people here:\n- Carol: a friend\n- Alice: the owner\n\nReplying to Carol:") || strings.Contains(text, "runs the group") {
 		t.Fatalf("request:\n%s", text)
+	}
+}
+
+// A label is the operators' alone: no request shows it, in the system prompt
+// or any turn, whether its person also has a name and a note, only a note,
+// or nothing else on the list.
+func TestLabelsStayWithOperators(t *testing.T) {
+	h := newHarness(t)
+	h.llm["otogi"].responses = []llm.Response{answer("hi"), answer("sure")}
+	h.know(
+		PersonConfig{User: "telegram:user:45", Label: "label-45", Name: "苗润", Note: "the owner's friend"},
+		PersonConfig{User: "telegram:user:Bob", Label: "label-bob", Note: "runs the group"},
+		PersonConfig{User: "telegram:user:Eve", Label: "label-eve"},
+	)
+	quoted := h.message("Eve", "a question")
+	h.mustHandle(h.message("Bob", "hello"))
+	h.mustHandle(quoted)
+	h.mustHandle(h.message("45", "otogi, answer her", replyingTo(string(quoted.SourceID))))
+	h.mustHandle(h.message("45", "and then?", replyingTo("agent-1")))
+	requests := h.llm["otogi"].requests
+	if len(requests) != 2 {
+		t.Fatalf("%d requests, want 2", len(requests))
+	}
+	for i, req := range requests {
+		texts := []string{req.System}
+		for _, turn := range req.Turns {
+			texts = append(texts, turn.Content.PlainText())
+		}
+		all := strings.Join(texts, "\n")
+		if strings.Contains(all, "label-") || !strings.Contains(all, "苗润 (45)") {
+			t.Errorf("request %d:\n%s", i, all)
+		}
+	}
+	if first := lastUserText(requests[0]); !strings.Contains(first, "- Bob: runs the group") || !strings.Contains(first, "Replying to Eve:") {
+		t.Fatalf("the first request lacks the notes or the quote:\n%s", first)
 	}
 }
 
