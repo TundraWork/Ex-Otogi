@@ -1,6 +1,7 @@
 package qq
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
@@ -51,6 +52,9 @@ type message struct {
 		Ext []string `json:"ext"`
 	} `json:"message_scene"`
 	Elements json.RawMessage `json:"msg_elements"`
+	// ArkData is a shared card (an "ark"), such as a mini-program share:
+	// its type, name, and fields. Content holds the card in QQ's words.
+	ArkData json.RawMessage `json:"ark_data"`
 }
 
 type attachment struct {
@@ -243,6 +247,9 @@ var tagToken = regexp.MustCompile(`<@!?([^>\s]+)>|<faceType=(\d+),faceId="([^"]*
 
 // content builds the message: text with mentions and faces as annotations,
 // then the attachments, and a reply relation when it quotes another message.
+// A shared card's ark_data is kept, as it came, as the text's extension
+// "ark": pkg/otogi has no part for a card from an app with no link, such as
+// a Bilibili mini-program share, so modules that know one read it there.
 // A face is its name, marked as an emoji whose target is qq:face:<type>, with
 // :<id> when it has one; a market face (type 4), a sticker QQ gives only the
 // name of, is marked as a sticker sent without its picture; a sticker's face
@@ -306,6 +313,9 @@ func (m *mapper) content(ctx context.Context, msg message, e *otogi.Event) (otog
 	out := otogi.Message{}
 	if text.Len() > 0 {
 		out = text.Message()
+		if ark := bytes.TrimSpace(msg.ArkData); len(ark) > 0 && !bytes.Equal(ark, []byte("null")) {
+			out.Parts[0].Extensions = append(out.Parts[0].Extensions, otogi.Extension{Namespace: extensionNamespace, Name: "ark", Version: 1, MediaType: "application/json", Data: msg.ArkData})
+		}
 	}
 	for i, a := range msg.Attachments {
 		part := attachmentPart(a)

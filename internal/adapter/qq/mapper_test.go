@@ -238,3 +238,24 @@ func TestMapMemberRole(t *testing.T) {
 		t.Errorf("a private message has role %q", e.Actor.Role)
 	}
 }
+
+// A shared card keeps its ark_data, as it came, as the extension "ark" of
+// the text QQ words it in; a message without one gets no extension.
+func TestMapArk(t *testing.T) {
+	m := testMapper(t)
+	ark := `{"ark_name":"小程序","ark_type":"miniapp","fields":{"preview":"https://qq.ugcimg.cn/v1/x/y","source":"哔哩哔哩","title":"Gemini只是在吃鱼..."},"prompt":"[QQ小程序]Gemini只是在吃鱼..."}`
+	e := mapOne(t, m, "GROUP_MESSAGE_CREATE", `{"id":"g1","group_openid":"G1","content":"[卡片消息] 小程序\n摘要: [QQ小程序]Gemini只是在吃鱼...\ntitle: Gemini只是在吃鱼...\nsource: 哔哩哔哩","author":{"member_openid":"U1"},"ark_data":`+ark+`}`)
+	text := e.Message.Parts[0]
+	if text.Kind != otogi.PartText || text.Text != "[卡片消息] 小程序\n摘要: [QQ小程序]Gemini只是在吃鱼...\ntitle: Gemini只是在吃鱼...\nsource: 哔哩哔哩" {
+		t.Fatalf("text = %+v", text)
+	}
+	want := []otogi.Extension{{Namespace: "qq", Name: "ark", Version: 1, MediaType: "application/json", Data: []byte(ark)}}
+	if !reflect.DeepEqual(text.Extensions, want) {
+		t.Fatalf("extensions = %+v", text.Extensions)
+	}
+	for _, d := range []string{`{"id":"g2","group_openid":"G1","content":"hi","author":{"member_openid":"U1"}}`, `{"id":"g3","group_openid":"G1","content":"hi","author":{"member_openid":"U1"},"ark_data":null}`} {
+		if e := mapOne(t, m, "GROUP_MESSAGE_CREATE", d); len(e.Message.Parts[0].Extensions) != 0 {
+			t.Fatalf("%s: extensions = %+v", d, e.Message.Parts[0].Extensions)
+		}
+	}
+}

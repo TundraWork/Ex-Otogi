@@ -1,5 +1,5 @@
-// Package bilibili answers Bilibili video links in allowlisted chats with a
-// card: an image of the video's cover, title, uploader, counters, honors,
+// Package bilibili answers Bilibili video links, and videos shared as QQ
+// mini-programs, in allowlisted chats with a card: an image of the video's cover, title, uploader, counters, honors,
 // and description, drawn from an HTML template by chrome-headless-shell.
 // It also offers agents tools: a video's details, a search for videos, and
 // with yt-dlp and a Bilibili login, a video's subtitles.
@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"time"
@@ -115,7 +116,7 @@ func (*Module) Descriptor() otogi.ModuleDescriptor {
 		Subscribes: []otogi.EventAction{otogi.ActionMessageCreated},
 		Ordering:   otogi.OrderNone,
 		Timeout:    2 * time.Minute,
-		Allowlists: []otogi.AllowlistSpec{{Name: list, Title: "Bilibili", Description: "Links to Bilibili videos get a card."}},
+		Allowlists: []otogi.AllowlistSpec{{Name: list, Title: "Bilibili", Description: "Links to Bilibili videos, and videos shared as QQ mini-programs, get a card."}},
 		Provides:   []string{llm.ToolsService("bilibili")},
 	}
 }
@@ -143,15 +144,33 @@ func (m *Module) Handle(ctx context.Context, e otogi.Event, inv otogi.Invocation
 	return nil
 }
 
-// answer sends one video's card. A video that cannot be looked up gets no
-// card; that is recorded and does not fail the message's other videos.
+// answer sends one video's card. A video that cannot be looked up, or a
+// shared title that finds no one video, gets no card; that is recorded and
+// does not fail the message's other videos.
 func (m *Module) answer(ctx context.Context, e otogi.Event, inv otogi.Invocation, f found, answered map[string]bool) error {
 	started := m.now()
 	link := f.short
+	from := map[string]any{"link": link} // where the video came from, on each record
+	if f.title != "" {
+		from = map[string]any{"miniapp_title": f.title}
+		id, rank, several, err := m.titled(ctx, f.title)
+		switch {
+		case err != nil:
+			m.failed(ctx, from, "search", err)
+			return nil
+		case several != nil:
+			m.host.Record(ctx, otogi.Record{Kind: "bilibili.card", Outcome: "skipped", Payload: with(from, map[string]any{"reason": "several videos titled so", "videos": several})})
+			return nil
+		case id == "":
+			m.host.Record(ctx, otogi.Record{Kind: "bilibili.card", Outcome: "skipped", Payload: with(from, map[string]any{"reason": "no video titled so"})})
+			return nil
+		}
+		f.id, from["search_rank"] = id, rank
+	}
 	if f.id == "" {
 		target, err := m.api.resolve(ctx, f.short)
 		if err != nil {
-			m.failed(ctx, link, "resolve", err)
+			m.failed(ctx, from, "resolve", err)
 			return nil
 		}
 		id, ok := idIn(target)
@@ -165,17 +184,18 @@ func (m *Module) answer(ctx context.Context, e otogi.Event, inv otogi.Invocation
 		return nil
 	}
 	answered[f.id] = true
-	if link == "" {
+	if link == "" && f.title == "" {
 		link = "https://www.bilibili.com/video/" + f.id
+		from["link"] = link
 	}
 	v, err := m.api.view(ctx, f.id)
 	var apiErr *apiError
 	switch {
 	case errors.As(err, &apiErr) && apiErr.gone():
-		m.host.Record(ctx, otogi.Record{Kind: "bilibili.card", Outcome: "skipped", Payload: map[string]any{"link": link, "video": f.id, "reason": "not found or not visible", "code": apiErr.Code, "message": apiErr.Message}})
+		m.host.Record(ctx, otogi.Record{Kind: "bilibili.card", Outcome: "skipped", Payload: with(from, map[string]any{"video": f.id, "reason": "not found or not visible", "code": apiErr.Code, "message": apiErr.Message})})
 		return nil
 	case err != nil:
-		m.failed(ctx, link, "look up", err)
+		m.failed(ctx, with(from, map[string]any{"video": f.id}), "look up", err)
 		return nil
 	}
 	fetched := m.now()
@@ -185,7 +205,7 @@ func (m *Module) answer(ctx context.Context, e otogi.Event, inv otogi.Invocation
 	if m.render != nil { // the card in words shows no face
 		face, faceErr = m.api.image(ctx, v.Owner.Face, "@96w_96h_1c.webp")
 	}
-	payload := map[string]any{"link": link, "video": v.BVID, "title": v.Title, "fetched": fetched.Sub(started).String()}
+	payload := with(from, map[string]any{"video": v.BVID, "title": v.Title, "fetched": fetched.Sub(started).String()})
 	if err := errors.Join(coverErr, faceErr); err != nil {
 		// The card goes out with what it has; the missing picture is noted.
 		m.host.Logger().Warn("bilibili: picture not downloaded", "video", v.BVID, "error", err)
@@ -194,14 +214,14 @@ func (m *Module) answer(ctx context.Context, e otogi.Event, inv otogi.Invocation
 	var msg otogi.Message
 	if m.render == nil {
 		payload["in_words"] = true // no Chrome is set
-		msg = textCard(v, cover)
+		msg = textCard(v, cover, f.title != "")
 	} else {
 		png, err := m.render(ctx, newCard(v, cover, face))
 		payload["rendered"] = m.now().Sub(fetched).String()
 		if err != nil {
 			m.host.Logger().Warn("bilibili: card not rendered; sending text", "video", v.BVID, "error", err)
 			payload["render_error"] = err.Error()
-			msg = textCard(v, cover)
+			msg = textCard(v, cover, f.title != "")
 		} else {
 			payload["bytes"] = len(png)
 			msg = imageMessage(png, "image/png")
@@ -219,9 +239,16 @@ func (m *Module) answer(ctx context.Context, e otogi.Event, inv otogi.Invocation
 	return nil
 }
 
-func (m *Module) failed(ctx context.Context, link, step string, err error) {
-	m.host.Logger().Warn("bilibili: "+step+" failed", "link", link, "error", err)
-	m.host.Record(ctx, otogi.Record{Kind: "bilibili.card", Outcome: "error", Payload: map[string]any{"link": link, "step": step, "error": err.Error()}})
+func (m *Module) failed(ctx context.Context, from map[string]any, step string, err error) {
+	m.host.Logger().Warn("bilibili: "+step+" failed", "from", from, "error", err)
+	m.host.Record(ctx, otogi.Record{Kind: "bilibili.card", Outcome: "error", Payload: with(from, map[string]any{"step": step, "error": err.Error()})})
+}
+
+// with is a record's payload: where the video came from, and more.
+func with(from, more map[string]any) map[string]any {
+	out := maps.Clone(from)
+	maps.Copy(out, more)
+	return out
 }
 
 func imageMessage(data []byte, mime string) otogi.Message {
@@ -230,14 +257,19 @@ func imageMessage(data []byte, mime string) otogi.Message {
 }
 
 // textCard is the card in words, with the cover, for when it cannot be
-// drawn. It holds no link: the message it answers has one, and QQ groups
-// refuse messages with links.
-func textCard(v video, cover image) otogi.Message {
+// drawn. It holds no link: QQ groups refuse messages with links. A video
+// shared as a mini-program, whose message names it only by its title, gets
+// its ID (withID), as the drawn card has; a linked video's message has the
+// link.
+func textCard(v video, cover image, withID bool) otogi.Message {
 	var t otogi.RichText
 	t.Mark(otogi.AnnotationBold, "", func() { t.Write(v.Title) })
 	t.Write(fmt.Sprintf("\n%s · %s · %s 发布\n%s播放 · %s弹幕 · %s点赞 · %s投币 · %s收藏",
 		v.Owner.Name, duration(v.Duration), time.Unix(v.PubDate, 0).In(china).Format("2006-01-02"),
 		count(v.Stat.View), count(v.Stat.Danmaku), count(v.Stat.Like), count(v.Stat.Coin), count(v.Stat.Favorite)))
+	if withID {
+		t.Write("\n" + v.BVID)
+	}
 	msg := t.Message()
 	if len(cover.data) > 0 {
 		img := imageMessage(cover.data, cover.mime)

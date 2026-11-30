@@ -17,14 +17,17 @@ var (
 	shortLink = regexp.MustCompile(`(?i)(?:https?://)?(?:b23\.tv|bili2233\.cn)/([0-9A-Za-z]+)\b`)
 )
 
-// found is a video named in a message: its ID, or a short link to resolve.
+// found is a video named in a message: its ID, a short link to resolve, or
+// the title of a video shared as a QQ mini-program, to search for.
 type found struct {
-	id    string // BV… or av…, empty until a short link is resolved
+	id    string // BV… or av…, empty until a short link is resolved or a title found
 	short string // https://b23.tv/…
+	title string // a QQ mini-program share's
 }
 
 // videosIn lists the first limit videos a message names, in the order they
-// appear and without repeats: in its text, and behind formatted links.
+// appear and without repeats: in its text, behind formatted links, and
+// shared as QQ mini-programs.
 func videosIn(msg otogi.Message, limit int) []found {
 	type at struct {
 		part, offset int
@@ -34,6 +37,9 @@ func videosIn(msg otogi.Message, limit int) []found {
 	for i, p := range msg.Parts {
 		if p.Kind != otogi.PartText {
 			continue
+		}
+		if title, ok := miniappTitle(p); ok {
+			all = append(all, at{i, 0, found{title: title}})
 		}
 		for _, m := range matches(p.Text) {
 			all = append(all, at{i, m.offset, m.found})
@@ -50,7 +56,7 @@ func videosIn(msg otogi.Message, limit int) []found {
 	var out []found
 	seen := map[string]bool{}
 	for _, a := range all {
-		key := strings.ToLower(a.f.id + a.f.short)
+		key := strings.ToLower(a.f.id+a.f.short) + a.f.title
 		if !seen[key] && len(out) < limit {
 			seen[key] = true
 			out = append(out, a.f)

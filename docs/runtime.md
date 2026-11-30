@@ -11,7 +11,7 @@ An event is an immutable `pkg/otogi` value with:
 - timestamps, actor, and relations (reply, thread, edit target, and so on);
 - a rich content graph of ordered typed parts (text with annotations, media, files, embeds, and unknown platform data kept as extensions).
 
-The model is designed against Telegram, Matrix, XMPP, Discord, and QQ, so one module sees the same shapes whichever platform the event came from.
+The model is designed against Telegram, Matrix, XMPP, Discord, and QQ, so one module sees the same shapes whichever platform the event came from. What has no shape there yet stays platform data a module that knows it may read: QQ keeps a shared card's `ark_data` (a mini-program share, say: its type, name, and fields), as it came, as the extension `ark` (namespace `qq`) of the text QQ words the card in.
 
 ## Delivery
 
