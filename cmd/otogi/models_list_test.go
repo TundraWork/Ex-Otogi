@@ -48,7 +48,8 @@ func TestLLMModelsAPI(t *testing.T) {
 	t.Setenv("OTOGI_TEST_DEEPSEEK_KEY", "value-deepseek-key")
 	gemini := newListService(t, "/v1beta/models", `{"models":[
 		{"name":"models/gemini-3.5-flash","displayName":"Gemini 3.5 Flash","inputTokenLimit":1048576,"outputTokenLimit":65536,"supportedGenerationMethods":["generateContent"]},
-		{"name":"models/text-embedding-004","supportedGenerationMethods":["embedContent"]}]}`)
+		{"name":"models/text-embedding-004","supportedGenerationMethods":["embedContent"]},
+		{"name":"models/gemini-decision-1","displayName":"Gemini Decision 1","inputTokenLimit":262144,"outputTokenLimit":1,"supportedGenerationMethods":["createDecision"]}]}`)
 	deepseek := newListService(t, "/models", `{"object":"list","data":[
 		{"id":"deepseek-flash","object":"model","owned_by":"deepseek","input_modalities":["text","image"],"effort":{"supported_levels":["low","high","max"]}}]}`)
 	both := `{"gemini": {"gemini": {"api_key": "${OTOGI_TEST_GEMINI_KEY}", "base_url": "` + gemini.url + `/v1beta"}},
@@ -77,14 +78,15 @@ func TestLLMModelsAPI(t *testing.T) {
 		}
 		do("PUT", "/api/system/models/settings", `"0"`, both, 200)
 		body := do("GET", "/api/system/models/providers", "", "", 200)
-		contains("providers never fetched", body, `{"name":"deepseek","kind":"openai","uses":["language"],"models":[],"decision_models":[]}`, `{"name":"gemini","kind":"gemini","uses":["language"],"models":[],"decision_models":[]}`)
+		contains("providers never fetched", body, `{"name":"deepseek","kind":"openai","uses":["language"],"models":[],"decision_models":[]}`, `{"name":"gemini","kind":"gemini","uses":["language","decision"],"models":[],"decision_models":[]}`)
 		if n := gemini.requests.Load() + deepseek.requests.Load(); n != 0 {
 			t.Fatalf("%d list requests before any fetch was asked for", n)
 		}
 
 		body = do("POST", "/api/system/models/providers/gemini/models", "", "", 200)
 		contains("gemini fetched", body, `"name":"gemini"`, `"kind":"gemini"`, `"fetched_by":"management API"`, `"fetched_at":"`,
-			`"models":[{"id":"gemini-3.5-flash","display_name":"Gemini 3.5 Flash","input_tokens":1048576,"output_tokens":65536}]`)
+			`"models":[{"id":"gemini-3.5-flash","display_name":"Gemini 3.5 Flash","input_tokens":1048576,"output_tokens":65536}]`,
+			`"decision_models":[{"id":"gemini-decision-1","display_name":"Gemini Decision 1","input_tokens":262144}]`)
 		deepseek.failing.Store(true)
 		body = do("POST", "/api/system/models/providers/deepseek/models", "", "", 502)
 		contains("a failed fetch", body, "HTTP 401", "Authentication Fails")

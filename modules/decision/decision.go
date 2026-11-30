@@ -26,7 +26,7 @@ type Config struct {
 // Step is one decision model.
 type Step struct {
 	Provider string `json:"provider" minLength:"1" format:"decision-provider" doc:"The provider in Models that makes the decisions, of a kind that offers decision models."`
-	Model    string `json:"model" minLength:"1" format:"decision-model" doc:"Its decision model, such as jev-latest. jev-latest follows TypeSafe's upgrades, so judgments can change with no change here; name a version, such as jev-1.14.0, to keep them."`
+	Model    string `json:"model" minLength:"1" format:"decision-model" doc:"Its decision model, such as jev-latest or gemini-decision-1. jev-latest follows TypeSafe's upgrades, so judgments can change with no change here; name a version, such as jev-1.14.0, to keep them."`
 }
 
 // defaultTimeout is the timeout when none is set.

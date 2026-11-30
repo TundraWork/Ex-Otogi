@@ -15,6 +15,12 @@ var _ llm.ModelLister = (*Provider)(nil)
 // Gemini says whether a model thinks, not at which levels, so
 // ThinkingLevels stays empty, and its list has no input modalities.
 func (p *Provider) ListModels(ctx context.Context) ([]llm.Model, error) {
+	return p.listModels(ctx, "generateContent")
+}
+
+// listModels lists the models that support action, such as
+// generateContent, every page of GET models.
+func (p *Provider) listModels(ctx context.Context, action string) ([]llm.Model, error) {
 	var xs exchanges
 	ctx = context.WithValue(ctx, exchangesKey{}, &xs)
 	out := []llm.Model{}
@@ -22,7 +28,7 @@ func (p *Provider) ListModels(ctx context.Context) ([]llm.Model, error) {
 		if err != nil {
 			return nil, xs.failure(ctx, p.name, err)
 		}
-		if !slices.Contains(m.SupportedActions, "generateContent") {
+		if !slices.Contains(m.SupportedActions, action) {
 			continue
 		}
 		// Calls name a model without the resource prefix.

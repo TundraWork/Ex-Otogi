@@ -1,6 +1,8 @@
 // Package gemini is the Google Gemini language model provider: llm.Provider
 // over the Gemini API's Interactions endpoint, used statelessly (store=false,
-// the full conversation sent each turn) and streamed.
+// the full conversation sent each turn) and streamed. Its decision models,
+// such as gemini-decision-1, are decision.Provider over the Decisions
+// endpoint (decide.go).
 package gemini
 
 import (
@@ -44,7 +46,8 @@ type Config struct {
 	Logger *slog.Logger
 }
 
-// Provider is llm.Provider for Gemini.
+// Provider is llm.Provider for Gemini, and decision.Provider for its
+// decision models (see decide.go).
 type Provider struct {
 	name     string
 	client   *genai.Client
@@ -52,6 +55,11 @@ type Provider struct {
 	log      *slog.Logger
 	// backoff is the first retry delay; shorter in tests.
 	backoff time.Duration
+
+	// Decisions go over plain HTTP: the SDK has no Decisions API.
+	key       string
+	decisions string // the URL decision requests go to
+	http      *http.Client
 }
 
 // New builds the provider. It does no I/O.
@@ -74,7 +82,10 @@ func New(cfg Config) (*Provider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gemini: %w", err)
 	}
-	return &Provider{name: cfg.Name, client: client, recorder: cfg.Recorder, log: cfg.Logger, backoff: time.Second}, nil
+	return &Provider{
+		name: cfg.Name, client: client, recorder: cfg.Recorder, log: cfg.Logger, backoff: time.Second,
+		key: cfg.APIKey, decisions: decisionsURL(cfg.BaseURL), http: &http.Client{},
+	}, nil
 }
 
 // apiVersion matches an API version path segment, such as v1beta.

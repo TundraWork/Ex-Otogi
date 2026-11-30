@@ -83,9 +83,19 @@ func TestModelProviders(t *testing.T) {
 		if got := sys.models.Load().kinds[name]; got != kind {
 			t.Errorf("%s: kind %s, want %s", name, got, kind)
 		}
-		if _, err := sys.decider(name); err == nil || !strings.Contains(err.Error(), "makes no decisions") {
-			t.Errorf("decider %s: %v, want that it makes none", name, err)
+	}
+	// A Gemini provider makes decisions too, as the same provider.
+	for _, name := range []string{"gemini", "gemini-free"} {
+		d, err := sys.decider(name)
+		if d == nil || err != nil {
+			t.Fatalf("decider %s: %v, %v", name, d, err)
 		}
+		if p, _ := sys.provider(name); any(p) != any(d) {
+			t.Errorf("%s: its decisions come from another provider than its language models", name)
+		}
+	}
+	if _, err := sys.decider("deepseek"); err == nil || !strings.Contains(err.Error(), "makes no decisions: an OpenAI-compatible provider offers language models only") {
+		t.Errorf("decider deepseek: %v, want that it makes none", err)
 	}
 	if d, err := sys.decider("jev"); d == nil || err != nil {
 		t.Fatalf("decider jev: %v, %v", d, err)
@@ -95,6 +105,9 @@ func TestModelProviders(t *testing.T) {
 	}
 	if got := providerOf("jev", kindTypeSafe); !slices.Equal(got.Uses, []string{"decision"}) || got.Kind != "typesafe" {
 		t.Errorf("jev as the API shows it: %+v", got)
+	}
+	if got := providerOf("gemini", kindGemini); !slices.Equal(got.Uses, []string{"language", "decision"}) {
+		t.Errorf("gemini as the API shows it: %+v", got)
 	}
 	for _, find := range []func(string) error{
 		func(n string) error { _, err := sys.provider(n); return err },

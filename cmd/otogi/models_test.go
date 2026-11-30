@@ -39,7 +39,7 @@ func TestLLMSettingsOfOneGeminiStillServe(t *testing.T) {
 	}
 
 	_, do := apiHarnessIn(t, dir, slog.New(slog.DiscardHandler))
-	if _, body := do("GET", "/api/system/models/providers", "", "", 200); !strings.Contains(body, `{"name":"gemini","kind":"gemini","uses":["language"],"models":[],"decision_models":[]}`) {
+	if _, body := do("GET", "/api/system/models/providers", "", "", 200); !strings.Contains(body, `{"name":"gemini","kind":"gemini","uses":["language","decision"],"models":[],"decision_models":[]}`) {
 		t.Fatalf("providers: %s", body)
 	}
 	_, body := do("GET", "/api/system/models/settings", "", "", 200)

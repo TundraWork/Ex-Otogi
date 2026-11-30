@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/TundraWork/Ex-Otogi/pkg/decision"
 	"github.com/TundraWork/Ex-Otogi/pkg/llm"
 	"github.com/TundraWork/Ex-Otogi/pkg/otogi"
 )
@@ -208,4 +209,52 @@ func TestLiveFunctionsAndSearch(t *testing.T) {
 			t.Fatal("the function did not reach the reply")
 		}
 	})
+}
+
+// A real decision: the questions under the caller's IDs, which Gemini would
+// refuse as they are, each answered with a probability; the decision model
+// is in the list of decision models and not in the language models'.
+// OTOGI_GEMINI_DECISION_MODEL overrides gemini-decision-1.
+func TestLiveDecide(t *testing.T) {
+	p, _ := liveProvider(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	model := env("OTOGI_GEMINI_DECISION_MODEL", "gemini-decision-1")
+	req := decision.Request{
+		State: map[string]any{"agent": "Eku", "history": []map[string]string{
+			{"sender": "Alice", "text": "艾可，你觉得明天会下雨吗？"},
+		}},
+		Questions: map[string]decision.Question{
+			"wake.a1.m1": {Instructions: "Is the last message in history addressed to Eku?"},
+			"chime.a1.m1": {Instructions: "Is the last message in history about cooking?",
+				Criteria: &decision.Criteria{True: "It talks about food or cooking.", False: "It talks about anything else."}},
+		},
+	}
+	answers, ex, err := p.Decide(ctx, model, req)
+	if err != nil {
+		t.Fatalf("%v; reply %s", err, ex.Reply)
+	}
+	t.Logf("answers %v, usage %+v, ids %v, reply %s", answers, ex.Usage, ex.IDs, ex.Reply)
+	if answers["wake.a1.m1"] < 0.5 || answers["chime.a1.m1"] > 0.5 || ex.Usage.InputTokens == 0 {
+		t.Errorf("answers = %v, usage %+v", answers, ex.Usage)
+	}
+	decisions, err := p.ListDecisionModels(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	language, err := p.ListModels(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := func(ms []llm.Model) bool {
+		for _, m := range ms {
+			if m.ID == model {
+				return true
+			}
+		}
+		return false
+	}
+	if !listed(decisions) || listed(language) {
+		t.Errorf("%s among decision models: %v; among language models: %v", model, listed(decisions), listed(language))
+	}
 }

@@ -19,17 +19,18 @@ import (
 
 // modelsSettings is the providers modules can use, the system:models
 // section, each under the name a module uses it by: a name is of one
-// provider, of one kind. Gemini and OpenAI-compatible providers offer
-// language models; TypeSafe offers decision models.
+// provider, of one kind. Gemini providers offer language models and
+// decision models, OpenAI-compatible ones language models, and TypeSafe
+// decision models.
 type modelsSettings struct {
-	Gemini   map[string]geminiSettings   `json:"gemini,omitempty" doc:"Google Gemini, each under the provider name modules use: lowercase letters, digits, - and _. Its language models answer agents and describe media. One key each: a free-tier key and a paid one are two providers, which media's steps can try in turn. Google may use what the free tier is sent to improve its products: see Language model data in docs/security.md."`
+	Gemini   map[string]geminiSettings   `json:"gemini,omitempty" doc:"Google Gemini, each under the provider name modules use: lowercase letters, digits, - and _. Its language models answer agents and describe media, and its decision models, such as gemini-decision-1, can be steps of Decisions. One key each: a free-tier key and a paid one are two providers, which media's steps can try in turn. Google may use what the free tier is sent to improve its products: see Language model data in docs/security.md."`
 	OpenAI   map[string]openAISettings   `json:"openai,omitempty" doc:"Services that speak the OpenAI Chat Completions API, such as DeepSeek, each under the provider name modules use: lowercase letters, digits, - and _. Their language models answer agents."`
 	TypeSafe map[string]typeSafeSettings `json:"typesafe,omitempty" doc:"TypeSafe, whose decision models, such as Jev, answer the yes/no questions of the decision service, each under the provider name Decisions uses: lowercase letters, digits, - and _."`
 }
 
 type geminiSettings struct {
 	APIKey  otogi.Secret `json:"api_key" doc:"The Gemini API key."`
-	BaseURL string       `json:"base_url,omitempty" default:"https://generativelanguage.googleapis.com/v1beta" doc:"The API endpoint, with or without its version. A proxy or gateway that speaks the Gemini Interactions API works too."`
+	BaseURL string       `json:"base_url,omitempty" default:"https://generativelanguage.googleapis.com/v1beta" doc:"The API endpoint, with or without its version. A proxy or gateway that speaks the Gemini Interactions API works too; decisions go to <base>/<version>/decisions, so for its decision models the gateway must pass that path as well, or the step fails and Decisions asks the next."`
 }
 
 type openAISettings struct {
@@ -59,10 +60,14 @@ type providers struct {
 
 // uses is what a provider of kind offers: "language", "decision", or both.
 func uses(kind string) []string {
-	if kind == kindTypeSafe {
+	switch kind {
+	case kindGemini:
+		return []string{"language", "decision"}
+	case kindTypeSafe:
 		return []string{"decision"}
+	default:
+		return []string{"language"}
 	}
-	return []string{"language"}
 }
 
 // providerName is what a provider may be called.
@@ -132,7 +137,7 @@ func buildProviders(c modelsSettings, secret func(name string) (string, bool), r
 		if err != nil {
 			return providers{}, fmt.Errorf("gemini.%s: %w", name, err)
 		}
-		out.llm[name], out.kinds[name] = p, kindGemini
+		out.llm[name], out.decision[name], out.kinds[name] = p, p, kindGemini
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.OpenAI)) {
 		o := c.OpenAI[name]
