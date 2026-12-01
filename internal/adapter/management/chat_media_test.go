@@ -25,13 +25,27 @@ func (noModules) Allowlists() []AllowedChat { return nil }
 
 // fakeDescriber keeps pictures and descriptions by the md5 a part gives:
 // "kept" has both, "gone" a description and no picture, "elsewhere" is in
-// a chat not on its describe list, and "broken" cannot be read.
+// a chat not on its describe list, and "broken" cannot be read. It keeps
+// them for the test's chat only, as the media module keeps each for the
+// chats it was seen in, and fails for any other.
 type fakeDescriber struct {
 	media.Describer
 	lookupErr error
 }
 
-func (f *fakeDescriber) Original(_ context.Context, _ otogi.Destination, m otogi.Media) (otogi.Media, error) {
+// chatOf checks from is the test's chat, by what the media module tells
+// chats apart by: the platform and conversation.
+func chatOf(from otogi.Destination) error {
+	if from.Platform != "qq" || from.Conversation != "group:G1" {
+		return fmt.Errorf("asked about %s:%s, not qq:group:G1", from.Platform, from.Conversation)
+	}
+	return nil
+}
+
+func (f *fakeDescriber) Original(_ context.Context, from otogi.Destination, m otogi.Media) (otogi.Media, error) {
+	if err := chatOf(from); err != nil {
+		return otogi.Media{}, err
+	}
 	switch string(m.Hashes[0].Value) {
 	case "kept":
 		m.MediaType, m.Source = "image/png", otogi.MediaSource{Kind: otogi.MediaSourceInline, Inline: []byte("KEPT")}
@@ -44,7 +58,10 @@ func (f *fakeDescriber) Original(_ context.Context, _ otogi.Destination, m otogi
 	return otogi.Media{}, media.ErrNotKept
 }
 
-func (f *fakeDescriber) Lookup(_ context.Context, _ otogi.Destination, m otogi.Media) (media.Description, bool, error) {
+func (f *fakeDescriber) Lookup(_ context.Context, from otogi.Destination, m otogi.Media) (media.Description, bool, error) {
+	if err := chatOf(from); err != nil {
+		return media.Description{}, false, err
+	}
 	if f.lookupErr != nil {
 		return media.Description{}, false, f.lookupErr
 	}

@@ -189,6 +189,44 @@ func TestOriginal(t *testing.T) {
 	}
 }
 
+// A kept sticker sent without its bytes, as a link that may have expired,
+// is its picture: from any chat on the describe list, with or without
+// pictures, for Original and Examine alike.
+func TestKeptStickerIsItsOwnOriginal(t *testing.T) {
+	h := newHarness(t, 1)
+	h.host.allowed["qq:group-2"] = true
+	ctx := context.Background()
+	st := pngOf(t, color.Black)
+	sum := md5.Sum(st)
+	if _, _, _, err := h.m.store.addSticker(ctx, sticker{SHA256: []byte("not this"), MediaType: "image/png", Bytes: st}, "", "qq:"+operator, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	sent := otogi.Media{Role: otogi.MediaAnimation, MediaType: "image/jpeg", Hashes: []otogi.MediaHash{{Algorithm: "md5", Value: sum[:]}},
+		Source: otogi.MediaSource{Kind: otogi.MediaSourceExternal, URL: "https://qq/expired"}}
+	for _, chat := range []otogi.ConversationID{from.Conversation, "group-2"} {
+		got, err := h.m.Original(ctx, otogi.Destination{Platform: "qq", Account: "bot", Conversation: chat}, sent)
+		if err != nil || string(got.Source.Inline) != string(st) || got.MediaType != "image/png" || got.ByteSize != int64(len(st)) {
+			t.Fatalf("Original from %s = %+v, %v", chat, got, err)
+		}
+	}
+	off := otogi.Destination{Platform: "qq", Account: "bot", Conversation: "group-9"}
+	if _, err := h.m.Original(ctx, off, sent); !errors.Is(err, contract.ErrNotAllowed) {
+		t.Fatalf("Original off the describe list = %v, want ErrNotAllowed", err)
+	}
+	h.steps[0].answers = []answer{says("一张黑色的图")}
+	if _, err := h.m.Examine(ctx, from, sent, "这是什么？"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := h.host.last("media.examined"); rec["origin"] != "sticker" {
+		t.Fatalf("media.examined = %v", rec)
+	}
+	other := sent
+	other.Hashes = []otogi.MediaHash{{Algorithm: "md5", Value: []byte("not a sticker")}}
+	if _, err := h.m.Original(ctx, from, other); !errors.Is(err, contract.ErrNotKept) {
+		t.Fatalf("Original of a picture neither kept nor a sticker = %v, want ErrNotKept", err)
+	}
+}
+
 // Media given with its bytes is examined as given: fetched again, or a kept
 // sticker's picture, which the record tells apart. A chat off the describe
 // list, or media that is not a picture or video, is refused.

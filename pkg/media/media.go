@@ -78,15 +78,16 @@ type Describer interface {
 	Lookup(ctx context.Context, from otogi.Destination, m otogi.Media) (d Description, ok bool, err error)
 	// Examine answers question about m, seen in from, asking the configured
 	// models in turn. m carries its bytes inline, or else its original is
-	// the one the module keeps from that chat. It fails with ErrNotKept when
+	// the kept sticker it is, or the one the module keeps from that chat. It fails with ErrNotKept when
 	// m has no bytes and none is kept, with ErrNotAllowed or ErrNotDescribed
 	// as Describe does, and with otogi.ErrUnavailable when every model
 	// failed.
 	Examine(ctx context.Context, from otogi.Destination, m otogi.Media, question string) (string, error)
 	// Original returns m as the module keeps it from from: its bytes
-	// inline, and its type as told by them. It fails with ErrNotAllowed
-	// for a chat not on the describe list, and with ErrNotKept when the
-	// module keeps no original of m seen in that chat.
+	// inline, and its type as told by them. A kept sticker is its picture,
+	// seen in any chat. It fails with ErrNotAllowed for a chat not on the
+	// describe list, and with ErrNotKept when m is no kept sticker and the
+	// module keeps no original of it seen in that chat.
 	Original(ctx context.Context, from otogi.Destination, m otogi.Media) (otogi.Media, error)
 }
 

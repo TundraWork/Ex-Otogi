@@ -21,8 +21,8 @@ const (
 
 // Examine answers question about md, seen in from; see contract.Describer.
 // The original is md's bytes when it has them: those the asker fetched, or
-// a kept sticker's picture. Otherwise it is the one the module keeps from
-// that chat. The answer, or each model's failure, is recorded, with where
+// a kept sticker's picture. Otherwise it is the kept sticker md is, or the
+// one the module keeps from that chat. The answer, or each model's failure, is recorded, with where
 // the original came from.
 func (m *Module) Examine(ctx context.Context, from otogi.Destination, md otogi.Media, question string) (string, error) {
 	chat := chatKey(from)
@@ -43,10 +43,10 @@ func (m *Module) Examine(ctx context.Context, from otogi.Destination, md otogi.M
 	} else {
 		var mediaType string
 		var err error
-		if k, mediaType, data, err = m.keptOriginal(ctx, chat, k, src); err != nil {
+		if k, origin, mediaType, data, err = m.keptOriginal(ctx, chat, k, src); err != nil {
 			return "", err
 		}
-		origin, md.MediaType = "kept", mediaType
+		md.MediaType = mediaType
 	}
 	if int64(len(data)) > m.largest {
 		return "", contract.ErrNotDescribed
@@ -66,7 +66,7 @@ func (m *Module) Original(ctx context.Context, from otogi.Destination, md otogi.
 		return otogi.Media{}, contract.ErrNotAllowed
 	}
 	k, src := mediaKey(md)
-	_, mediaType, data, err := m.keptOriginal(ctx, chat, k, src)
+	_, _, mediaType, data, err := m.keptOriginal(ctx, chat, k, src)
 	if err != nil {
 		return otogi.Media{}, err
 	}
@@ -76,21 +76,36 @@ func (m *Module) Original(ctx context.Context, from otogi.Destination, md otogi.
 }
 
 // keptOriginal is the original the module keeps of the media k, or src when k is
-// unknown, from chat: its key, type, and bytes. It fails with
+// unknown, from chat: its key, where it is kept, and its type and bytes.
+// A kept sticker is its picture, from any chat: the sticker is the bot's
+// own, and no original of it is kept apart (keepsOriginal). Otherwise it
+// is the original kept from chat, "kept". It fails with
 // contract.ErrNotKept when there is none.
-func (m *Module) keptOriginal(ctx context.Context, chat string, k key, src string) (key, string, []byte, error) {
+func (m *Module) keptOriginal(ctx context.Context, chat string, k key, src string) (key, string, string, []byte, error) {
 	if k.Algorithm == "" {
 		var ok bool
 		var err error
 		if k, ok, err = m.store.source(ctx, src); err != nil || !ok {
-			return k, "", nil, cmp.Or(err, contract.ErrNotKept)
+			return k, "", "", nil, cmp.Or(err, contract.ErrNotKept)
 		}
+	}
+	st, ok, err := m.store.stickerByKey(ctx, k)
+	if err != nil {
+		return k, "", "", nil, err
+	}
+	if ok {
+		// Removed since it was found, it is no longer kept.
+		picture, ok, err := m.store.stickerPicture(ctx, st.ID)
+		if err != nil || !ok {
+			return k, "", "", nil, cmp.Or(err, contract.ErrNotKept)
+		}
+		return k, "sticker", picture.MediaType, picture.Bytes, nil
 	}
 	mediaType, data, ok, err := m.store.original(ctx, k, chat)
 	if err != nil || !ok {
-		return k, "", nil, cmp.Or(err, contract.ErrNotKept)
+		return k, "", "", nil, cmp.Or(err, contract.ErrNotKept)
 	}
-	return k, mediaType, data, nil
+	return k, "kept", mediaType, data, nil
 }
 
 // examine tries the steps in order until one answers question about p,
