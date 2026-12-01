@@ -60,6 +60,10 @@ type ServerConfig struct {
 	Memory func() (chat.MemoryAdmin, bool)
 	// Media fetches media people sent through the platform's driver.
 	Media func(context.Context, otogi.Destination, otogi.MediaSource) ([]byte, error)
+	// Describer returns the running media module's service, or false when
+	// it is not running: the chat routes serve the pictures it keeps and
+	// give its descriptions, when it is.
+	Describer func() (media.Describer, bool)
 	// Version is the build, as the OpenAPI document names it.
 	Version string
 	// PublicURL is the panel's origin, such as https://otogi.example.com,
@@ -301,7 +305,7 @@ func newAPI(cfg ServerConfig, signIn *signIn, every bool) (*http.ServeMux, huma.
 	if cfg.Modules != nil || every {
 		registerModules(api, cfg.Modules)
 		registerAllowlists(api, cfg.Modules, cfg.Events)
-		registerChats(api, cfg.Modules, cfg.Events, cfg.Media)
+		registerChats(api, cfg.Modules, cfg.Events, cfg.Media, cfg.Describer)
 	}
 	if cfg.System != nil || every {
 		registerSystem(api, cfg.System)

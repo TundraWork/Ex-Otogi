@@ -9,7 +9,7 @@ import {
 import { createFileRoute, Link, notFound, useNavigate } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { format, isToday, isYesterday } from "date-fns";
-import { ArrowDown, ArrowLeft, Copy, Pencil, ScrollText, UserCog } from "lucide-react";
+import { ArrowDown, ArrowLeft, ChevronRight, Copy, Pencil, ScrollText, UserCog } from "lucide-react";
 import { type ReactElement, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { z } from "zod";
 import { ApiError, api, data, type Schemas } from "@/api/client";
@@ -25,6 +25,7 @@ import type { SettingsSearch } from "@/components/settings/settings-card";
 import { outcomeTone, StatusDot } from "@/components/status-dot";
 import { Tile } from "@/components/tile";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Dialog, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Menu, MenuLinkItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
@@ -378,7 +379,7 @@ function MessageRow({
           </div>
         )}
         {media.map((part) => (
-          <MediaPart key={part.id} chat={chat} message={m.id} part={part} />
+          <MediaPart key={part.id} chat={chat} message={m.id} part={part} description={m.descriptions?.[part.id]} />
         ))}
         {m.bot && (
           <div className="mt-1.5 flex items-center gap-2 font-mono text-muted-foreground text-xs">
@@ -399,7 +400,17 @@ function MessageRow({
   );
 }
 
-function MediaPart({ chat, message, part }: { chat: string; message: number; part: Schemas["Part"] }) {
+function MediaPart({
+  chat,
+  message,
+  part,
+  description,
+}: {
+  chat: string;
+  message: number;
+  part: Schemas["Part"];
+  description?: Schemas["MediaDescription"];
+}) {
   const [failed, setFailed] = useState(false);
   const src = `/api/chats/${encodeURIComponent(chat)}/media/${message}/${encodeURIComponent(part.id)}`;
   // An <img> does not say why it failed; asking again does.
@@ -414,33 +425,69 @@ function MediaPart({ chat, message, part }: { chat: string; message: number; par
   });
   const image =
     part.media?.role === "image" || part.media?.role === "sticker" || part.media?.media_type?.startsWith("image/");
-  if (!image || failed) {
+  if (failed) {
+    // Only why: what the picture was said to show is no use without it.
     return (
       <div className="mt-1 w-fit rounded-xl border bg-background px-3 py-2 text-muted-foreground text-xs">
-        {failed
-          ? `This image could not be loaded${reason.data ? `: ${reason.data}` : "."}`
-          : (part.media?.filename ?? part.media?.role ?? "File")}
+        {`This image could not be loaded${reason.data ? `: ${reason.data}` : "."}`}
       </div>
     );
   }
+  if (!image) {
+    return (
+      <>
+        <div className="mt-1 w-fit rounded-xl border bg-background px-3 py-2 text-muted-foreground text-xs">
+          {part.media?.filename ?? part.media?.role ?? "File"}
+        </div>
+        {description && <Described description={description} />}
+      </>
+    );
+  }
   return (
-    <Dialog>
-      <DialogTrigger
-        className="mt-1 block w-fit cursor-zoom-in rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        aria-label="Show the picture"
-      >
-        <img
-          src={src}
-          alt=""
-          loading="lazy"
-          onError={() => setFailed(true)}
-          className="h-auto max-h-80 w-auto max-w-[min(20rem,100%)] rounded-xl border shadow-xs/5"
-          width={part.media?.width}
-          height={part.media?.height}
-        />
-      </DialogTrigger>
-      <Picture src={src} />
-    </Dialog>
+    <>
+      <Dialog>
+        <DialogTrigger
+          className="mt-1 block w-fit cursor-zoom-in rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label="Show the picture"
+        >
+          <img
+            src={src}
+            alt={description?.summary ?? ""}
+            loading="lazy"
+            onError={() => setFailed(true)}
+            className="h-auto max-h-80 w-auto max-w-[min(20rem,100%)] rounded-xl border shadow-xs/5"
+            width={part.media?.width}
+            height={part.media?.height}
+          />
+        </DialogTrigger>
+        <Picture src={src} alt={description?.summary} />
+      </Dialog>
+      {description && <Described description={description} />}
+    </>
+  );
+}
+
+/** Described is what the media module says a picture or video shows,
+ * folded: what it shows, and the text on it when there is some. */
+function Described({ description }: { description: Schemas["MediaDescription"] }) {
+  return (
+    <Collapsible className="mt-1 max-w-[min(20rem,100%)]">
+      <CollapsibleTrigger className="hit-target group relative -ms-1 flex items-center gap-1 rounded-md px-1 py-0.5 text-muted-foreground text-xs outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+        <ChevronRight className="size-3.5 transition-transform group-data-panel-open:rotate-90" />
+        Description
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <div className="mt-1 flex flex-col gap-1.5 text-muted-foreground text-xs leading-relaxed">
+          <p className="wrap-anywhere">{description.summary}</p>
+          {description.text && (
+            <p className="whitespace-pre-wrap wrap-anywhere">
+              <span className="me-1.5 font-medium text-foreground">Text</span>
+              {description.text}
+            </p>
+          )}
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
   );
 }
 

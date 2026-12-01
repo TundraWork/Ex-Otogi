@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/TundraWork/Ex-Otogi/internal/adapter/management/queries"
+	"github.com/TundraWork/Ex-Otogi/pkg/media"
 	"github.com/TundraWork/Ex-Otogi/pkg/otogi"
 )
 
@@ -219,6 +220,40 @@ type ChatMessage struct {
 	// module.completed (with the duration).
 	Module  string  `json:"module,omitempty"`
 	Records []Entry `json:"records,omitempty"`
+	// Descriptions are the media module's descriptions of its media, by
+	// part ID: those it described.
+	Descriptions map[string]MediaDescription `json:"descriptions,omitempty" doc:"The media module's descriptions of the message's media, by part ID; absent while the module is not running, and for media it did not describe."`
+}
+
+// MediaDescription is what the media module says a picture, animation, or
+// video shows.
+type MediaDescription struct {
+	Summary string `json:"summary" doc:"What it shows, in a sentence; for a kept sticker, its note or the summary it was kept with."`
+	Text    string `json:"text,omitempty" doc:"The text on it, or what a video says, as written; absent when there is none."`
+}
+
+// describe gives messages, of a chat seen from from, the descriptions d
+// keeps of their media, without waiting for any.
+func describe(ctx context.Context, d media.Describer, from otogi.Destination, messages []ChatMessage) error {
+	for i := range messages {
+		for _, p := range messages[i].Message.Parts {
+			if p.Media == nil {
+				continue
+			}
+			desc, ok, err := d.Lookup(ctx, from, *p.Media)
+			if err != nil {
+				return fmt.Errorf("look up the description of message %d's %s: %w", messages[i].ID, p.ID, err)
+			}
+			if !ok {
+				continue
+			}
+			if messages[i].Descriptions == nil {
+				messages[i].Descriptions = map[string]MediaDescription{}
+			}
+			messages[i].Descriptions[string(p.ID)] = MediaDescription{Summary: desc.Summary, Text: desc.Text}
+		}
+	}
+	return nil
 }
 
 // sent is the payload of an effect.applied record.

@@ -125,7 +125,7 @@ export interface paths {
         };
         /**
          * An image or file in a chat's conversation
-         * @description What the bot sent is served from the event log; what people sent is fetched through the platform, so it is gone once the platform drops it.
+         * @description What the bot sent is served from the event log. What people sent is the picture the media module keeps, when it keeps it, or else fetched through the platform. 404 when neither has it, the platform dropping its links as QQ does in about an hour: the detail says why for both. 500 when the media module's database cannot be read.
          */
         get: operations["get-chat-media"];
         put?: never;
@@ -145,7 +145,7 @@ export interface paths {
         };
         /**
          * A chat's conversation, newest first
-         * @description People's messages and the bot's, as long as the event log keeps them. Each of the bot's names the module that sent it and that module's records for the event it answered.
+         * @description People's messages and the bot's, as long as the event log keeps them. Each of the bot's names the module that sent it and that module's records for the event it answered. While the media module runs, the media it described carry its descriptions.
          */
         get: operations["list-chat-messages"];
         put?: never;
@@ -865,6 +865,10 @@ export interface components {
             /** Format: date-time */
             at: string;
             bot: boolean;
+            /** @description The media module's descriptions of the message's media, by part ID; absent while the module is not running, and for media it did not describe. */
+            descriptions?: {
+                [key: string]: components["schemas"]["MediaDescription"];
+            };
             event?: string;
             /** Format: int64 */
             id: number;
@@ -1121,6 +1125,12 @@ export interface components {
             transcript?: string;
             /** Format: int64 */
             width?: number;
+        };
+        MediaDescription: {
+            /** @description What it shows, in a sentence; for a kept sticker, its note or the summary it was kept with. */
+            summary: string;
+            /** @description The text on it, or what a video says, as written; absent when there is none. */
+            text?: string;
         };
         MediaHash: {
             algorithm: string;

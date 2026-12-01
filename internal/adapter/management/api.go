@@ -15,6 +15,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/TundraWork/Ex-Otogi/pkg/llm"
+	"github.com/TundraWork/Ex-Otogi/pkg/media"
 	"github.com/TundraWork/Ex-Otogi/pkg/otogi"
 )
 
@@ -602,7 +603,15 @@ type ChatPath struct {
 	Chat string `path:"chat" doc:"The chat as /whoami prints it, such as telegram:channel:123."`
 }
 
-func registerChats(api huma.API, modules Modules, events *EventLog, media func(context.Context, otogi.Destination, otogi.MediaSource) ([]byte, error)) {
+func registerChats(api huma.API, modules Modules, events *EventLog, fetch func(context.Context, otogi.Destination, otogi.MediaSource) ([]byte, error),
+	describer func() (media.Describer, bool),
+) {
+	running := func() (media.Describer, bool) {
+		if describer == nil {
+			return nil, false
+		}
+		return describer()
+	}
 	seen := func(ctx context.Context) ([]SeenChat, error) {
 		chats, err := events.Chats(ctx)
 		if err != nil {
@@ -707,7 +716,7 @@ func registerChats(api huma.API, modules Modules, events *EventLog, media func(c
 			return &struct{ Body []SeenPerson }{people}, nil
 		})
 	huma.Register(api, huma.Operation{OperationID: "list-chat-messages", Method: http.MethodGet, Path: "/api/chats/{chat}/messages", Summary: "A chat's conversation, newest first",
-		Description: "People's messages and the bot's, as long as the event log keeps them. Each of the bot's names the module that sent it and that module's records for the event it answered.", Tags: []string{"Chats"}},
+		Description: "People's messages and the bot's, as long as the event log keeps them. Each of the bot's names the module that sent it and that module's records for the event it answered. While the media module runs, the media it described carry its descriptions.", Tags: []string{"Chats"}},
 		func(ctx context.Context, in *struct {
 			ChatPath
 			Before int64 `query:"before" minimum:"1" doc:"Messages older than this message ID."`
@@ -728,6 +737,12 @@ func registerChats(api huma.API, modules Modules, events *EventLog, media func(c
 			if err != nil {
 				return nil, problem(err)
 			}
+			if d, ok := running(); ok {
+				from := otogi.Destination{Platform: otogi.PlatformID(platform), Conversation: otogi.ConversationID(conversation)}
+				if err := describe(ctx, d, from, messages); err != nil {
+					return nil, huma.Error500InternalServerError(err.Error())
+				}
+			}
 			out := &struct {
 				Body struct {
 					Messages []ChatMessage `json:"messages"`
@@ -738,7 +753,8 @@ func registerChats(api huma.API, modules Modules, events *EventLog, media func(c
 			return out, nil
 		})
 	huma.Register(api, huma.Operation{OperationID: "get-chat-media", Method: http.MethodGet, Path: "/api/chats/{chat}/media/{message}/{part}", Summary: "An image or file in a chat's conversation",
-		Description: "What the bot sent is served from the event log; what people sent is fetched through the platform, so it is gone once the platform drops it.", Tags: []string{"Chats"}},
+		Description: "What the bot sent is served from the event log. What people sent is the picture the media module keeps, when it keeps it, or else fetched through the platform. " +
+			"404 when neither has it, the platform dropping its links as QQ does in about an hour: the detail says why for both. 500 when the media module's database cannot be read.", Tags: []string{"Chats"}},
 		func(ctx context.Context, in *struct {
 			ChatPath
 			Message int64  `path:"message" doc:"The message ID."`
@@ -756,14 +772,35 @@ func registerChats(api huma.API, modules Modules, events *EventLog, media func(c
 			if !found {
 				return nil, huma.Error404NotFound("no such media in chat " + in.Chat)
 			}
-			data := m.Source.Inline
+			data, mediaType := m.Source.Inline, m.MediaType
 			if data == nil {
-				if data, err = media(ctx, from, m.Source); err != nil {
-					return nil, huma.Error502BadGateway("fetch the media from the platform: " + err.Error())
+				// The picture the media module keeps outlives the platform's link.
+				// Not 502 when neither has it: through Cloudflare, a 502 becomes
+				// its own error page, and the detail never reaches the panel.
+				var none string // why the media module has none
+				if d, ok := running(); !ok {
+					none = "the media module is not running"
+				} else {
+					kept, err := d.Original(ctx, from, m)
+					switch {
+					case err == nil:
+						data, mediaType = kept.Source.Inline, kept.MediaType
+					case errors.Is(err, media.ErrNotKept):
+						none = "the media module did not keep it"
+					case errors.Is(err, media.ErrNotAllowed):
+						none = "the media module does not describe this chat"
+					default:
+						return nil, huma.Error500InternalServerError("read the picture the media module keeps: " + err.Error())
+					}
+				}
+				if data == nil {
+					if data, err = fetch(ctx, from, m.Source); err != nil {
+						return nil, huma.Error404NotFound("The platform no longer gives it (" + err.Error() + "), and " + none + ".")
+					}
 				}
 			}
 			return &huma.StreamResponse{Body: func(hc huma.Context) {
-				hc.SetHeader("Content-Type", cmp.Or(m.MediaType, "application/octet-stream"))
+				hc.SetHeader("Content-Type", cmp.Or(mediaType, "application/octet-stream"))
 				hc.SetHeader("Cache-Control", "private, max-age=86400")
 				_, _ = hc.BodyWriter().Write(data) // the client is gone if this fails
 			}}, nil
