@@ -45,6 +45,8 @@ type ask struct {
 	hidden  int          // how many stickers the agent is given past its list
 	resent  *sentPicture // the picture of the chat the reply sent again; nil when it sent none
 	after   *afterFailed // what the agent was asked once its picture or sticker did not go; nil when it went
+	names   mentionNames // whom the reply may @; nil outside groups
+	made    *mentions    // the @s of the reply's messages that went out
 }
 
 // batchInfo is what a reply's record says of its batch.
@@ -87,12 +89,23 @@ func (m *Module) respond(ctx context.Context, inv otogi.Invocation, a ask, until
 	// chat, goes in this request only: the thread keeps the message alone.
 	sent := llm.Turn{Role: llm.RoleUser, Content: user.Content}
 	var recent string
+	var left []line // the recent lines left out as the thread's or the batch's
 	if p.context > 0 {
 		var inRecent []sender
-		if recent, inRecent, err = m.contextText(ctx, a, path, inBatch, started); err != nil {
+		if recent, inRecent, left, err = m.contextText(ctx, a, path, inBatch, started); err != nil {
 			return "", err
 		}
 		named = append(inRecent, named...)
+	}
+	// In a group, the reply may @ whom the request shows: who sent the
+	// recent messages and the batch, and the thread's turns (EXO-78).
+	a.made = &mentions{}
+	if e.Conversation.Kind == otogi.ConversationGroup {
+		inThread, err := m.threadSenders(ctx, e.Destination(), path, left)
+		if err != nil {
+			return "", err
+		}
+		a.names = m.mentionNamesOf(e.Platform, append(slices.Clone(named), inThread...))
 	}
 	// The stickers the agent may send follow its system prompt: they change
 	// seldom, so they are cached with it.
@@ -204,15 +217,22 @@ func (m *Module) respond(ctx context.Context, inv otogi.Invocation, a ask, until
 		if stream == nil {
 			stream = inv.Stream(ctx, "reply-2", e.Destination())
 		}
-		return stream.Update(ctx, present(p, last, msg, quote))
+		// An update's @s are not recorded: the message is not done, and may
+		// end with half a name.
+		shown, _ := present(p, last, msg, quote, a.names)
+		return stream.Update(ctx, shown)
 	}
 	say := func(msg otogi.Message) error {
 		if !passes(ctx, msg.PlainText()) {
 			return errStale
 		}
-		sent, err := stream.Close(ctx, present(p, last, msg, quote))
+		shown, made := present(p, last, msg, quote, a.names)
+		sent, err := stream.Close(ctx, shown)
 		refs, stream, said = append(refs, sent...), nil, true
 		shownText = append(shownText, msg.PlainText())
+		if err == nil {
+			a.made.add(made)
+		}
 		return err
 	}
 	out, runErr := llm.Run(llm.ContextWithAgent(ctx, p.Name), p.provider, req, tools, last, llm.Limits{Rounds: p.MaxToolRounds, Reserve: *m.cfg.ToolReserve},
@@ -276,13 +296,17 @@ func (m *Module) respond(ctx context.Context, inv otogi.Invocation, a ask, until
 		// A reply that is only a sticker closes its stream empty, which
 		// shows nothing: not even the agent's label.
 		shown := otogi.Message{}
+		var made mentions
 		if len(final.Parts) > 0 {
-			shown = present(p, last, final, quote)
+			shown, made = present(p, last, final, quote, a.names)
 			shownText = append(shownText, final.PlainText())
 		}
 		var closed []otogi.EventRef
 		closed, closeErr = stream.Close(cleanup, shown)
 		refs = append(refs, closed...)
+		if closeErr == nil {
+			a.made.add(made)
+		}
 	}
 	messages := make([]sentMessage, 0, len(refs)+1)
 	for _, ref := range refs {
@@ -567,8 +591,9 @@ func (m *Module) mediaPart(ctx context.Context, inv otogi.Invocation, from otogi
 // message to answer come under a heading of their own, since they mostly
 // share its minute: the agent's reply to an earlier message, or what the
 // chat said while the agent waited. They lead the turn like the rest, which
-// still ends with the messages to answer.
-func (m *Module) contextText(ctx context.Context, a ask, path []storedTurn, inBatch map[string]bool, until time.Time) (string, []sender, error) {
+// still ends with the messages to answer. It returns too the lines it left
+// out, of which the thread's: who sent them may still be mentioned.
+func (m *Module) contextText(ctx context.Context, a ask, path []storedTurn, inBatch map[string]bool, until time.Time) (string, []sender, []line, error) {
 	p, e := a.p, a.msgs[0]
 	inThread := maps.Clone(inBatch)
 	for _, t := range path {
@@ -587,7 +612,13 @@ func (m *Module) contextText(ctx context.Context, a ask, path []storedTurn, inBa
 	}
 	lines, err := m.store.recent(ctx, e.Destination(), until.Add(time.Millisecond), p.context+len(inThread))
 	if err != nil {
-		return "", nil, err
+		return "", nil, nil, err
+	}
+	var left []line
+	for _, l := range lines {
+		if inThread[l.SourceID] {
+			left = append(left, l)
+		}
 	}
 	lines = slices.DeleteFunc(lines, func(l line) bool { return inThread[l.SourceID] })
 	if len(lines) > p.context {
@@ -600,7 +631,7 @@ func (m *Module) contextText(ctx context.Context, a ask, path []storedTurn, inBa
 	for _, l := range lines {
 		who, _, shown, err := m.said(ctx, e.Destination(), l)
 		if err != nil {
-			return "", nil, err
+			return "", nil, nil, err
 		}
 		if !l.Outgoing {
 			named = append(named, sender{l.ActorID, l.ActorName, l.ActorRole})
@@ -624,7 +655,7 @@ func (m *Module) contextText(ctx context.Context, a ask, path []storedTurn, inBa
 		}
 		parts = append(parts, heading+"\n"+strings.Join(after, "\n"))
 	}
-	return strings.Join(parts, "\n\n"), named, nil
+	return strings.Join(parts, "\n\n"), named, left, nil
 }
 
 // system is the profile's prompt, the stickers it may send (empty for none),
@@ -659,7 +690,7 @@ func (m *Module) system(p *profile, e otogi.Event, stickers string, marked bool)
 	}
 	return persona + "\n\n" + fmt.Sprintf(
 		"You are %s, talking in %s on %s. It is %s. People address you by starting a message with your name, by mentioning you, or by replying to you. "+
-			"In group chats each message starts with its sender's name. You speak through a shared account, whose chat lines are marked (this account): those from %s (this account) are yours, the rest another agent's or feature's of this bot."+
+			"In group chats each message starts with its sender's name. "+mentionRule+" You speak through a shared account, whose chat lines are marked (this account): those from %s (this account) are yours, the rest another agent's or feature's of this bot."+
 			"%s%s%s",
 		p.Name, where, e.Platform, m.now().In(time.Local).Format("Monday, 2 January 2006, 15:04 MST"), p.title(), writeIn(p), m.aboutOperators(), about)
 }
@@ -693,9 +724,13 @@ func writeIn(p *profile) string {
 	return " Write in Markdown."
 }
 
-// present is a reply as the chat shows it: after the profile's label, and,
-// when it quotes, as a reply to the message it answers.
-func present(p *profile, e otogi.Event, msg otogi.Message, quote bool) otogi.Message {
+// present is a reply as the chat shows it: its @s of names mentions (see
+// mentionNames.mark), after the profile's label, and, when it quotes, as a
+// reply to the message it answers. It returns the @s too. The @s are
+// marked before the label goes on, so none is found in it, and on a copy:
+// msg may share its parts with the thread's turns.
+func present(p *profile, e otogi.Event, msg otogi.Message, quote bool, names mentionNames) (otogi.Message, mentions) {
+	msg, made := names.mark(msg)
 	if p.Label != "" {
 		msg = joinLine(label(p), msg)
 	}
@@ -703,7 +738,7 @@ func present(p *profile, e otogi.Event, msg otogi.Message, quote bool) otogi.Mes
 	if quote {
 		msg.Relations = []otogi.Relation{{Kind: otogi.RelationReply, Target: e.Ref()}}
 	}
-	return msg
+	return msg, made
 }
 
 // quotes reports whether a's reply, starting at started, quotes the message
@@ -903,6 +938,12 @@ func (m *Module) record(ctx context.Context, a ask, ids []int64, out llm.RunResu
 	}
 	if a.hidden > 0 {
 		payload["stickers_hidden"] = a.hidden
+	}
+	if a.made != nil && len(a.made.made) > 0 {
+		payload["mentions"] = a.made.made
+	}
+	if a.made != nil && len(a.made.ambiguous) > 0 {
+		payload["ambiguous_mentions"] = a.made.ambiguous
 	}
 	if b := a.batch; b != nil {
 		batch := map[string]any{"messages": b.messages, "waited_ms": b.waited.Milliseconds()}

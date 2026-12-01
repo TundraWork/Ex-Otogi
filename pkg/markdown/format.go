@@ -24,6 +24,27 @@ import (
 // must lie within text on UTF-8 boundaries, as otogi.Message.Validate
 // requires.
 func Format(text string, annotations []otogi.Annotation) string {
+	return format(text, annotations, &formatter{lineStart: true})
+}
+
+// FormatEscaped is Format for a reader that renders the Markdown: what
+// would read as markup is escaped, so the text shows as written. It is made
+// for QQ, which shows some escapes as written; tested there (EXO-78):
+//   - a backslash goes before \ ` * _ ~ < > # |, before - and + that start
+//     a line, before the . of a number that starts one, and before a ( that
+//     follows ], so that no [text](url) forms;
+//   - [ and ] get none, since QQ shows a backslash before them;
+//   - a space right after an escaped character is a no-break space, since
+//     QQ drops a space there.
+//
+// Code spans, code blocks, and link URLs are written as they are. mention,
+// when not nil, is asked for each mention outside code: what it returns,
+// when it says so, is written in place of the mention's text, as it is.
+func FormatEscaped(text string, annotations []otogi.Annotation, mention func(otogi.Annotation) (string, bool)) string {
+	return format(text, annotations, &formatter{lineStart: true, escape: true, mention: mention})
+}
+
+func format(text string, annotations []otogi.Annotation, f *formatter) string {
 	cuts := []int{0, len(text)}
 	for _, a := range annotations {
 		cuts = append(cuts, a.Offset, a.Offset+a.Length)
@@ -35,15 +56,52 @@ func Format(text string, annotations []otogi.Annotation) string {
 	}
 	slices.Sort(cuts)
 	cuts = slices.Compact(cuts)
-	f := formatter{lineStart: true}
+	type replacement struct {
+		with string
+		ok   bool // false: the mention keeps its text
+	}
+	replaced := map[int]replacement{} // by mention offset, so each is asked once
 	for i := 0; i+1 < len(cuts); i++ {
 		from, to := cuts[i], cuts[i+1]
-		f.segment(text[from:to], activeAt(annotations, from, to))
+		act := activeAt(annotations, from, to)
+		s := text[from:to]
+		f.verbatim = false
+		if m, ok := f.mentionAt(annotations, act, from, to); ok {
+			r, asked := replaced[m.Offset]
+			if !asked {
+				r.with, r.ok = f.mention(m)
+				replaced[m.Offset] = r
+			}
+			if r.ok {
+				// The replacement goes where the mention starts; the rest of
+				// its text, if cut, is not written.
+				s, f.verbatim = "", true
+				if from == m.Offset {
+					s = r.with
+				}
+			}
+		}
+		f.segment(s, act)
 	}
+	f.verbatim = false
 	f.closeTo(0)
 	f.text(f.pending)
 	f.endPre()
 	return f.out.String()
+}
+
+// mentionAt is the mention, outside code, that the text from from to to is
+// part of, for FormatEscaped to ask its mention function about.
+func (f *formatter) mentionAt(annotations []otogi.Annotation, act active, from, to int) (otogi.Annotation, bool) {
+	if f.mention == nil || act.pre != nil || slices.ContainsFunc(act.inline, func(m marker) bool { return m.kind == otogi.AnnotationCode }) {
+		return otogi.Annotation{}, false
+	}
+	for _, a := range annotations {
+		if a.Kind == otogi.AnnotationMention && a.Offset <= from && to <= a.Offset+a.Length && a.Length > 0 {
+			return a, true
+		}
+	}
+	return otogi.Annotation{}, false
 }
 
 // marker is an inline annotation that Markdown can express.
@@ -101,6 +159,13 @@ type formatter struct {
 	breaks    int  // line breaks since the last content
 	blank     bool // the next content needs a blank line before it, after a quote
 	newline   bool // the next content needs a line of its own, after a code block
+
+	// For FormatEscaped.
+	escape   bool
+	mention  func(otogi.Annotation) (string, bool)
+	verbatim bool // the segment is a mention's replacement, written as it is
+	prev     rune // the last character of text written, 0 after markup
+	escaped  bool // that character was escaped
 }
 
 func (f *formatter) segment(s string, act active) {
@@ -230,21 +295,91 @@ func (f *formatter) endPre() {
 }
 
 // text writes content: into the open code span, or as text, where brackets
-// are escaped inside a link so they cannot end its text.
+// are escaped inside a link so they cannot end its text. FormatEscaped
+// escapes all of it instead, but a mention's replacement.
 func (f *formatter) text(s string) {
 	if f.code != nil {
 		f.code.WriteString(s)
 		return
 	}
-	if slices.ContainsFunc(f.open, func(m marker) bool { return m.kind == otogi.AnnotationLink }) {
-		s = strings.NewReplacer("[", `\[`, "]", `\]`).Replace(s)
+	if !f.escape {
+		if slices.ContainsFunc(f.open, func(m marker) bool { return m.kind == otogi.AnnotationLink }) {
+			s = strings.NewReplacer("[", `\[`, "]", `\]`).Replace(s)
+		}
+		f.write(s)
+		return
 	}
-	f.write(s)
+	if s == "" {
+		return
+	}
+	var out string
+	var prev rune
+	var escaped bool
+	if f.verbatim {
+		// The whitespace held back before it is text; the replacement is not.
+		rest := strings.TrimLeftFunc(s, unicode.IsSpace)
+		lead, _, _ := f.escapeText(s[:len(s)-len(rest)])
+		out, prev, escaped = lead+rest, 0, false
+	} else {
+		out, prev, escaped = f.escapeText(s)
+	}
+	f.write(out)
+	f.prev, f.escaped = prev, escaped
+}
+
+// escapeText is s escaped as FormatEscaped says, from where the output is:
+// whether a line starts there, and what text came last. It returns the last
+// character of s and whether it was escaped.
+func (f *formatter) escapeText(s string) (string, rune, bool) {
+	var b strings.Builder
+	// The text starts a line when the output does, or when the content
+	// goes on a new line after a block (write).
+	start := f.lineStart || f.blank || f.newline
+	digits := false // the line so far is a number, after any indent
+	prev, escaped := f.prev, f.escaped
+	for _, r := range s {
+		esc := false
+		switch {
+		case r == '\n':
+			b.WriteRune(r)
+			prev, escaped, start, digits = r, false, true, false
+			continue
+		case r == ' ' && escaped:
+			b.WriteRune('\u00a0') // QQ drops a space after an escape
+			prev, escaped, start, digits = r, false, false, false
+			continue
+		case strings.ContainsRune("\\`*_~<>#|", r):
+			esc = true
+		case start && (r == '-' || r == '+'):
+			esc = true
+		case digits && r == '.':
+			esc = true
+		case r == '(' && prev == ']':
+			esc = true
+		}
+		if esc {
+			b.WriteRune('\\')
+		}
+		b.WriteRune(r)
+		switch {
+		case r == ' ' || r == '\t':
+			if digits {
+				start, digits = false, false
+			}
+		case r >= '0' && r <= '9' && (start || digits):
+			start, digits = false, true
+		default:
+			start, digits = false, false
+		}
+		prev, escaped = r, esc
+	}
+	return b.String(), prev, escaped
 }
 
 // write writes markup or text onto the current line, after any separation
 // that a block closed before it requires.
 func (f *formatter) write(s string) {
+	f.prev, f.escaped = 0, false // text sets them again after
 	if s == "" {
 		return
 	}

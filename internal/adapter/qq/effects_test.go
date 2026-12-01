@@ -350,8 +350,8 @@ func TestASentMessageQQPushesIsQueuedOnce(t *testing.T) {
 	}
 }
 
-// Formatting becomes Markdown, mentions <@openid>, long text more messages,
-// a reply a quote, and media an upload then a media message.
+// Formatting becomes Markdown, mentions <qqbot-at-user>, long text more
+// messages, a reply a quote, and media an upload then a media message.
 func TestEncoding(t *testing.T) {
 	x, srv, s := newEffects(t)
 	ctx := context.Background()
@@ -367,7 +367,7 @@ func TestEncoding(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := srv.post(0)
-	if p["msg_type"] != 2.0 || p["markdown"].(map[string]any)["content"] != "**hi** <@M2>" || p["message_reference"].(map[string]any)["message_id"] != "REFIDX_m1" {
+	if p["msg_type"] != 2.0 || p["markdown"].(map[string]any)["content"] != `**hi** <qqbot-at-user id="M2" />` || p["message_reference"].(map[string]any)["message_id"] != "REFIDX_m1" {
 		t.Fatalf("markdown = %v", p)
 	}
 
@@ -395,5 +395,53 @@ func TestEncoding(t *testing.T) {
 
 	if err := x.recall(ctx, otogi.EventRef{Conversation: "group:G1", SourceEvent: "s1"}); err != nil || srv.paths[len(srv.paths)-1] != "DELETE /v2/groups/G1/messages/s1" {
 		t.Fatalf("recall: %v, %v", err, srv.paths)
+	}
+}
+
+// A message that mentions a QQ user goes as Markdown, the mention a tag
+// and the text escaped, in one pass so a quote stays whole; the transcript
+// gets it readable. A message with neither goes as text, as it is.
+func TestMentionsInGroups(t *testing.T) {
+	x, srv, s := newEffects(t)
+	mention := func(r *otogi.RichText) { r.Mark(otogi.AnnotationMention, "user:M2", func() { r.Write("@Bob") }) }
+
+	var plain otogi.RichText
+	mention(&plain)
+	plain.Write(" 看 a*b\n- c")
+	var quoted otogi.RichText
+	quoted.Mark(otogi.AnnotationBlockQuote, "", func() {
+		mention(&quoted)
+		quoted.Write(" 确实")
+	})
+	cases := []struct {
+		msg            otogi.Message
+		kind           float64
+		content, shown string
+	}{
+		{plain.Message(), 2, "<qqbot-at-user id=\"M2\" /> 看 a\\*b\n\\-\u00a0c", "@Bob 看 a*b\n- c"},
+		{quoted.Message(), 2, "> <qqbot-at-user id=\"M2\" /> 确实", "> @Bob 确实"},
+		{otogi.TextMessage("a*b @Bob"), 0, "a*b @Bob", "a*b @Bob"},
+	}
+	for i, c := range cases {
+		if _, err := sendText(x, fmt.Sprint("m", i), "", "group:G1", c.msg); err != nil {
+			t.Fatal(err)
+		}
+		p := srv.post(i)
+		content, _ := p["content"].(string)
+		if md, ok := p["markdown"].(map[string]any); ok {
+			content, _ = md["content"].(string)
+		}
+		if p["msg_type"] != c.kind || content != c.content {
+			t.Errorf("%d: msg_type %v, content %q; want %v, %q", i, p["msg_type"], content, c.kind, c.content)
+		}
+	}
+	events := queued(t, s)
+	if len(events) != len(cases) {
+		t.Fatalf("%d events queued", len(events))
+	}
+	for i, c := range cases {
+		if got := events[i].Message.PlainText(); got != c.shown {
+			t.Errorf("%d: the transcript reads %q, want %q", i, got, c.shown)
+		}
 	}
 }

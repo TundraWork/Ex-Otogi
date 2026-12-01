@@ -71,9 +71,10 @@ type c2cStream struct {
 
 	id     string // stream_msg_id, from the first chunk
 	index  int
-	shown  string    // the content QQ has
-	next   time.Time // no chunk before this
-	broken error     // why chunks stopped; Close still finishes the reply
+	shown  string        // the content QQ has
+	last   otogi.Message // the message shown is of, for Close to finish it
+	next   time.Time     // no chunk before this
+	broken error         // why chunks stopped; Close still finishes the reply
 }
 
 // Update shows the content so far. It never fails the caller: a chunk QQ
@@ -99,6 +100,7 @@ func (s *c2cStream) Update(ctx context.Context, msg otogi.Message) (bool, error)
 		s.x.log.Warn("qq: stream chunk refused; finishing the reply without streaming", "key", s.key, "error", err)
 		return false, nil
 	}
+	s.last = msg
 	s.next = now.Add(chunkInterval)
 	return true, nil
 }
@@ -111,7 +113,9 @@ func (s *c2cStream) Close(ctx context.Context, msg otogi.Message) ([]otogi.Event
 		if s.id == "" {
 			return nil, s.x.store.ReleaseSend(ctx, s.key)
 		}
-		msg = otogi.TextMessage(s.shown)
+		// What was shown, from its message: s.shown is escaped already, and
+		// sent again as an ordinary message it would show the escapes.
+		msg = s.last
 	}
 	parts, err := s.x.encode(ctx, msg)
 	if err != nil {
@@ -125,7 +129,9 @@ func (s *c2cStream) Close(ctx context.Context, msg otogi.Message) ([]otogi.Event
 	first := parts[0]
 	var refs []otogi.EventRef
 	if first.media == nil && s.broken == nil && s.x.now().Sub(s.started) <= streamLimit+time.Minute {
-		if err := s.chunk(ctx, first.text, streamDone); err == nil {
+		// The last chunk is Markdown as the others: the stream's content,
+		// not the ordinary message's; the transcript gets the message's text.
+		if err := s.chunk(ctx, streamContent(msg), streamDone); err == nil {
 			if err := s.x.store.CompleteSend(ctx, s.key, s.id); err != nil {
 				return nil, err
 			}
@@ -192,6 +198,6 @@ func streamContent(msg otogi.Message) string {
 	if first == nil {
 		return ""
 	}
-	_, content := encodeText(first)
+	_, content, _ := encodeText(first, true)
 	return content
 }

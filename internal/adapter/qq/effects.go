@@ -399,11 +399,11 @@ func (x *effects) encode(ctx context.Context, msg otogi.Message) ([]outgoing, er
 	for rest.Len() > 0 {
 		var first *otogi.RichText
 		first, rest = rest.Split(func(prefix string, _ int) bool { return utf8.RuneCountInString(prefix) <= maxText })
-		body, content := encodeText(first)
+		body, content, echo := encodeText(first, false)
 		if strings.TrimSpace(content) == "" {
 			continue
 		}
-		out = append(out, outgoing{body: body, text: content})
+		out = append(out, outgoing{body: body, text: echo})
 	}
 	for i := range media {
 		out = append(out, outgoing{body: map[string]any{"msg_type": msgMedia}, media: &media[i], text: "[" + string(media[i].Role) + "]"})
@@ -418,37 +418,37 @@ func (x *effects) encode(ctx context.Context, msg otogi.Message) ([]outgoing, er
 }
 
 // encodeText renders text as QQ content: plain text when it has no
-// formatting, Markdown when it has. Mentions of QQ users become <@openid>.
-func encodeText(r *otogi.RichText) (map[string]any, string) {
+// formatting and mentions no QQ user, Markdown otherwise, or always when
+// asMarkdown, as a stream shows it. In Markdown the text is escaped so it
+// shows as written, and a mention of a QQ user becomes the tag QQ makes an
+// @ of: in a group only Markdown does (EXO-78). It returns the request's
+// body and content, and the text the message becomes in the transcript
+// (echo): Markdown neither escaped nor with tags, mentions as their text.
+func encodeText(r *otogi.RichText, asMarkdown bool) (body map[string]any, content, echo string) {
 	text, annotations := r.String(), r.Annotations()
-	formatted := slices.ContainsFunc(annotations, func(a otogi.Annotation) bool {
-		return a.Kind != otogi.AnnotationMention || !strings.HasPrefix(a.Target, "user:")
+	formatted := slices.ContainsFunc(annotations, func(a otogi.Annotation) bool { return a.Kind != otogi.AnnotationMention })
+	mentions := slices.ContainsFunc(annotations, func(a otogi.Annotation) bool {
+		_, ok := userMention(a)
+		return ok
 	})
-	// Mentions split the text into segments formatted on their own.
-	var b strings.Builder
-	last := 0
-	for _, a := range annotations {
-		if a.Kind != otogi.AnnotationMention || !strings.HasPrefix(a.Target, "user:") {
-			continue
-		}
-		b.WriteString(segment(r, last, a.Offset, formatted))
-		b.WriteString("<@" + strings.TrimPrefix(a.Target, "user:") + ">")
-		last = a.Offset + a.Length
-	}
-	b.WriteString(segment(r, last, len(text), formatted))
-	content := b.String()
+	echo = text
 	if formatted {
-		return map[string]any{"msg_type": msgMarkdown, "markdown": map[string]string{"content": content}}, content
+		echo = markdown.Format(text, annotations)
 	}
-	return map[string]any{"msg_type": msgText, "content": content}, content
+	if !formatted && !mentions && !asMarkdown {
+		return map[string]any{"msg_type": msgText, "content": text}, text, echo
+	}
+	content = markdown.FormatEscaped(text, annotations, userMention)
+	return map[string]any{"msg_type": msgMarkdown, "markdown": map[string]string{"content": content}}, content, echo
 }
 
-func segment(r *otogi.RichText, from, to int, formatted bool) string {
-	s := r.Slice(from, to)
-	if !formatted {
-		return s.String()
+// userMention is the tag of a mention of a QQ user in Markdown.
+func userMention(a otogi.Annotation) (string, bool) {
+	id, ok := strings.CutPrefix(a.Target, "user:")
+	if a.Kind != otogi.AnnotationMention || !ok || id == "" {
+		return "", false
 	}
-	return markdown.Format(s.String(), s.Annotations())
+	return `<qqbot-at-user id="` + id + `" />`, true
 }
 
 // basePath is the API path of a conversation.

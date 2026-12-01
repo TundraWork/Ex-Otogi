@@ -76,6 +76,9 @@ func (s *stream) Close(_ context.Context, msg otogi.Message) ([]otogi.EventRef, 
 	s.h.mu.Lock()
 	defer s.h.mu.Unlock()
 	s.final = msg
+	if s.h.closeErr != nil {
+		return nil, s.h.closeErr
+	}
 	s.h.sent++
 	s.ref = otogi.EventRef{Platform: "telegram", Account: "main", Conversation: "chat:1", SourceEvent: otogi.SourceEventID(fmt.Sprintf("agent-%d", s.h.sent))}
 	return []otogi.EventRef{s.ref}, nil
@@ -181,6 +184,7 @@ type harness struct {
 	sendErr  error  // when set, Send fails with it
 	failSlot string // when set, only Send to this slot fails with sendErr
 	fetchErr error  // when set, FetchMedia fails with it
+	closeErr error  // when set, a stream's Close fails with it, sending nothing
 	sent     int
 	now      time.Time
 	seq      int

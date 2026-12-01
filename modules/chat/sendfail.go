@@ -69,10 +69,14 @@ func (m *Module) afterFailure(ctx context.Context, a ask, req llm.Request, turns
 	if strings.TrimSpace(out.Reply.PlainText()) == "" {
 		return rec, out.Turns, nil, ""
 	}
-	ref, err := inv.Send(ctx, afterSlot, present(p, last, out.Reply, quote))
+	shown, made := present(p, last, out.Reply, quote, a.names)
+	ref, err := inv.Send(ctx, afterSlot, shown)
 	if err != nil {
 		rec.Error = err.Error()
 		return rec, out.Turns, nil, ""
+	}
+	if a.made != nil {
+		a.made.add(made)
 	}
 	rec.Ref = string(ref.SourceEvent)
 	return rec, out.Turns, &ref, out.Reply.PlainText()
