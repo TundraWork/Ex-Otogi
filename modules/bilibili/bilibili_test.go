@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/TundraWork/Ex-Otogi/internal/settingstest"
+	stdimage "image"
+	_ "image/png"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -243,7 +245,8 @@ func TestConfig(t *testing.T) {
 }
 
 // The real renderer, when a Chrome is at hand (OTOGI_CHROME): the card
-// comes back as a PNG at twice its CSS width.
+// comes back as a PNG, 1440 by 1056 whatever it shows, so QQ on a computer
+// shows every card at its full width.
 func TestRenderWithChrome(t *testing.T) {
 	chrome := os.Getenv("OTOGI_CHROME")
 	if chrome == "" {
@@ -256,8 +259,9 @@ func TestRenderWithChrome(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.HasPrefix(png, []byte("\x89PNG")) {
-		t.Fatal("not a PNG")
+	config, format, err := stdimage.DecodeConfig(bytes.NewReader(png))
+	if err != nil || format != "png" || config.Width != 1440 || config.Height != 1056 {
+		t.Fatalf("drew a %s %dx%d (%v), want a png 1440x1056", format, config.Width, config.Height, err)
 	}
 	if out := os.Getenv("OTOGI_CARD_OUT"); out != "" {
 		_ = os.WriteFile(out, png, 0o600)
