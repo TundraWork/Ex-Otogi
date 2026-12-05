@@ -336,11 +336,11 @@ func timedSummary(records []timedRecord) string {
 }
 
 // TestReplayTimed replays a real group chat at the times its messages were
-// sent, to an agent with judge.wake, wait, follow and chime on at their
-// defaults, on the real decision service and model, and prints each message
-// and record as it comes, then how often the agent spoke and why. Real chats
-// stay out of the repository: it runs only when OTOGI_CHAT_REPLAY names a
-// local JSON Lines file of replayLine, every line with "at", and
+// sent, to an agent with judge.wake, addressees, wait, follow and chime on
+// at their defaults, on the real decision service and model, and prints each
+// message and record as it comes, then how often the agent spoke and why.
+// Real chats stay out of the repository: it runs only when OTOGI_CHAT_REPLAY
+// names a local JSON Lines file of replayLine, every line with "at", and
 // OTOGI_TYPESAFE_API_KEY and a model's key are set:
 //
 //	OTOGI_CHAT_REPLAY=chat.jsonl OTOGI_CHAT_REPLAY_AGENT=Mizuki OTOGI_TYPESAFE_API_KEY=... OTOGI_DEEPSEEK_API_KEY=... go test -run ReplayTimed -v -timeout 0 ./modules/chat
@@ -385,7 +385,7 @@ func TestReplayTimed(t *testing.T) {
 	}
 	name := cmp.Or(os.Getenv("OTOGI_CHAT_REPLAY_AGENT"), "luna")
 	agent := ProfileConfig{Name: name, Keywords: []string{name}, Provider: "replay", Model: modelName, System: strings.TrimSpace(string(system)),
-		Judge: &JudgeConfig{Rules: os.Getenv("OTOGI_CHAT_REPLAY_RULES"), Wake: &WakeConfig{}, Wait: &WaitConfig{}, Follow: &FollowConfig{}, Chime: &ChimeConfig{}}}
+		Judge: &JudgeConfig{Rules: os.Getenv("OTOGI_CHAT_REPLAY_RULES"), Wake: &WakeConfig{}, Addressees: &AddresseesConfig{}, Wait: &WaitConfig{}, Follow: &FollowConfig{}, Chime: &ChimeConfig{}}}
 	if j := os.Getenv("OTOGI_CHAT_REPLAY_JUDGE"); j != "" {
 		var judge JudgeConfig
 		if err := json.Unmarshal([]byte(j), &judge); err != nil {
@@ -426,7 +426,7 @@ func scripted(id string, req decision.Request) (float64, bool) {
 	switch {
 	case strings.HasPrefix(id, "done."):
 		return 0.95, true
-	case strings.HasPrefix(id, "wake."):
+	case strings.HasPrefix(id, "to.a"):
 		return sure(strings.Contains(text, "luna")), true
 	case strings.HasPrefix(id, "chime."):
 		return sure(strings.HasPrefix(text, "anyone")), true

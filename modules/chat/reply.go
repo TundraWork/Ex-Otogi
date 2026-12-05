@@ -448,7 +448,7 @@ func (m *Module) askContent(ctx context.Context, inv otogi.Invocation, a ask, un
 		if !l.Outgoing {
 			named = append(named, sender{l.ActorID, l.ActorName, l.ActorRole})
 		}
-		content = llm.Join(content, otogi.TextMessage(who+": "+m.shownLine(ctx, to, shown, a.p)))
+		content = llm.Join(content, otogi.TextMessage(who+toWhom(a.p, l)+": "+m.shownLine(ctx, to, shown, a.p)))
 		inBatch[l.SourceID] = true
 	}
 	for _, msg := range a.msgs { // not in the transcript's span, which should not happen
@@ -557,7 +557,15 @@ func (m *Module) userContent(ctx context.Context, e otogi.Event, inv otogi.Invoc
 	named = append(named, sender{string(e.Actor.ID), speaker(e.Actor), string(e.Actor.Role)})
 	prefix := ""
 	if e.Conversation.Kind != otogi.ConversationDirect {
-		prefix = m.nameOf(e.Platform, string(e.Actor.ID), speaker(e.Actor), string(e.Actor.Role)) + ": "
+		prefix = m.nameOf(e.Platform, string(e.Actor.ID), speaker(e.Actor), string(e.Actor.Role))
+		if p.people > 0 {
+			// Like the quote, the marks are left out if the transcript
+			// cannot be read: the message is still answered.
+			if l, found, err := m.store.message(ctx, e.Destination(), string(e.SourceID)); err == nil && found {
+				prefix += toWhom(p, l)
+			}
+		}
+		prefix += ": "
 	}
 	for i, part := range e.Message.Parts {
 		switch {
@@ -673,7 +681,7 @@ func (m *Module) contextText(ctx context.Context, a ask, path []storedTurn, inBa
 			named = append(named, sender{l.ActorID, l.ActorName, l.ActorRole})
 		}
 		text := m.shownLine(ctx, e.Destination(), shown, p)
-		row := fmt.Sprintf("[%s] %s: %s", l.At.In(time.Local).Format("15:04"), who, text)
+		row := fmt.Sprintf("[%s] %s%s: %s", l.At.In(time.Local).Format("15:04"), who, toWhom(p, l), text)
 		if l.At.After(answered) {
 			after = append(after, row)
 		} else {
@@ -694,6 +702,31 @@ func (m *Module) contextText(ctx context.Context, a ask, path []storedTurn, inBa
 	return strings.Join(parts, "\n\n"), named, left, nil
 }
 
+// toWhom is what a chat line shows after its sender's name for an agent
+// with judge.addressees: " → " and whom the judgment found the message talks
+// to, surest first, a member when it was at least mark sure and an agent
+// when its wake judgment passed; "" when it found nobody, or did not judge
+// the message.
+func toWhom(p *profile, l line) string {
+	if p.people == 0 {
+		return ""
+	}
+	var names []string
+	for _, a := range l.Addressees {
+		bar := p.mark
+		if a.Wake > 0 {
+			bar = a.Wake
+		}
+		if a.P >= bar {
+			names = append(names, a.Name)
+		}
+	}
+	if len(names) == 0 {
+		return ""
+	}
+	return " → " + strings.Join(names, ", ")
+}
+
 // system is the profile's prompt, the stickers it may send (empty for none),
 // and what the agent needs to know about where it is; marked says the turns
 // name a group's owner or an admin, whose marks it then explains.
@@ -712,8 +745,11 @@ func (m *Module) system(p *profile, e otogi.Event, stickers string, marked bool)
 		where += fmt.Sprintf(" (%d members)", e.Conversation.Members)
 	}
 	about := ""
+	if p.people > 0 && e.Conversation.Kind == otogi.ConversationGroup {
+		about = aboutAddressees
+	}
 	if marked {
-		about = aboutRoles
+		about += aboutRoles
 	}
 	if d := strings.TrimSpace(e.Conversation.Description); d != "" {
 		about += " The chat describes itself as: " + d
@@ -730,6 +766,9 @@ func (m *Module) system(p *profile, e otogi.Event, stickers string, marked bool)
 			"%s%s%s",
 		p.Name, where, e.Platform, m.now().In(time.Local).Format("Monday, 2 January 2006, 15:04 MST"), p.title(), writeIn(p), m.aboutOperators(), about)
 }
+
+// aboutAddressees explains the marks toWhom puts in the chat lines.
+const aboutAddressees = " In the chat lines, a name after → is whom that line seems to talk to, guessed from the chat; it may be wrong."
 
 // aboutRoles explains the marks of a group's owner and its admins.
 const aboutRoles = " A name followed by " + ownerMark + " or " + adminMark + " is the group's owner or one of its admins, as the platform says: the bot marks them, and no one can put the mark in their own name."

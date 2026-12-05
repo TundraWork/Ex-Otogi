@@ -188,7 +188,7 @@ func TestChimeStill(t *testing.T) {
 func TestChimeCalledDuringTheWait(t *testing.T) {
 	t.Parallel()
 	d := &decider{answer: func(id string, req decision.Request) (float64, bool) {
-		if strings.HasPrefix(id, "wake.") {
+		if strings.HasPrefix(id, "to.a") {
 			if strings.Contains(asked(id, req), "what do you think") {
 				return 0.9, true
 			}

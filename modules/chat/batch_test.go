@@ -170,7 +170,7 @@ func TestMessagesArrivingTogetherAreJudgedTogether(t *testing.T) {
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
-	if !slices.Equal(state.Candidates, []string{"m1", "m2"}) || !slices.Equal(ids, []string{"done.m1", "done.m2", "wake.a1.m1", "wake.a1.m2"}) {
+	if !slices.Equal(state.Candidates, []string{"m1", "m2"}) || !slices.Equal(ids, []string{"done.m1", "done.m2", "to.a1.m1", "to.a1.m2"}) {
 		t.Fatalf("candidates %v, questions %v", state.Candidates, ids)
 	}
 	if n := h.llm["luna"].count(); n != 1 {
@@ -219,7 +219,7 @@ func TestDueBatchWaitsForMessagesStillBeingJudged(t *testing.T) {
 	release := make(chan struct{})
 	d := &decider{scores: map[string]float64{"a1": 0.9}, answer: finished(), before: func(req decision.Request) {
 		for id := range req.Questions {
-			if strings.HasPrefix(id, "wake.") {
+			if strings.HasPrefix(id, "to.a") {
 				<-release
 				return
 			}

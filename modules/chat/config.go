@@ -105,7 +105,7 @@ type NotesConfig struct {
 	Mention  string  `json:"mention,omitempty" doc:"A message mentioning the account."`
 	Reply    string  `json:"reply,omitempty" doc:"A reply to the agent's message."`
 	Keyword  string  `json:"keyword,omitempty" doc:"A message starting with the agent's keyword, private chats included."`
-	Decision string  `json:"decision,omitempty" doc:"A group message the judgment found addressed to the agent (judge.wake)."`
+	Decision string  `json:"decision,omitempty" doc:"A group message the judgment found talking to the agent (judge.wake)."`
 	Follow   *string `json:"follow,omitempty" default:"(Nobody named you: someone is carrying on the exchange with you. Keep it short.)" doc:"A follow-up (judge.follow)."`
 	Chime    *string `json:"chime,omitempty" default:"(Nobody asked you; you chose to join in. Keep it short.)" doc:"Speaking up unasked (judge.chime)."`
 }
@@ -208,15 +208,30 @@ var packID = regexp.MustCompile(mediasvc.PackIDPattern)
 // JudgeConfig has the decision service judge group messages for an agent.
 // Each block turns one judgment on.
 type JudgeConfig struct {
-	Rules  string        `json:"rules,omitempty" format:"text" doc:"What else counts, or does not, as talking to the agent: for example that its name is also a product people discuss."`
-	Wake   *WakeConfig   `json:"wake,omitempty" doc:"Answer group messages addressed to the agent that no trigger caught, such as its name in the middle of a sentence."`
-	Follow *FollowConfig `json:"follow,omitempty" doc:"Keep up an exchange the agent is in: a group message carrying on what the agent said in the last ten messages is answered, though nobody names it. Reactions that need no reply are not."`
-	Wait   *WaitConfig   `json:"wait,omitempty" doc:"In groups, wait until the sender has finished, and answer what was said to the agent meanwhile together. A wait holds one of the process's workers, at most one per agent and group."`
-	Brief  *BriefConfig  `json:"brief,omitempty" doc:"Before each reply, in any chat, ask whether the agent should look things up online before answering; when it should, the turn tells it to. Needs web_search or url_context in its tools."`
-	Chime  *ChimeConfig  `json:"chime,omitempty" doc:"Speak up unasked: in a group where the agent is not in the conversation, a message it would like to add to is answered once the chat pauses, or once the chat has moved on by chime.within. Needs wait."`
-	Stale  *StaleConfig  `json:"stale,omitempty" doc:"In groups, before a reply's first message goes out, when someone else spoke after the agent started it: ask whether whoever asked took the question back, or someone else already answered it, and if so do not send it. The agent then does not stream in groups, so nothing shows before the check."`
-	Pace   *PaceConfig   `json:"pace,omitempty" doc:"How much the agent may follow up and speak up unasked against how much the others talk. Without this block, its defaults."`
+	Rules      string            `json:"rules,omitempty" format:"text" doc:"What else counts, or does not, as talking to the agent: for example that its name is also a product people discuss."`
+	Wake       *WakeConfig       `json:"wake,omitempty" doc:"Answer group messages talking to the agent that no trigger caught, such as its name in the middle of a sentence, or a thanks."`
+	Follow     *FollowConfig     `json:"follow,omitempty" doc:"Keep up an exchange the agent is in: a group message carrying on what the agent said in the last ten messages is answered, though nobody names it. Reactions that need no reply are not."`
+	Wait       *WaitConfig       `json:"wait,omitempty" doc:"In groups, wait until the sender has finished, and answer what was said to the agent meanwhile together. A wait holds one of the process's workers, at most one per agent and group."`
+	Brief      *BriefConfig      `json:"brief,omitempty" doc:"Before each reply, in any chat, ask whether the agent should look things up online before answering; when it should, the turn tells it to. Needs web_search or url_context in its tools."`
+	Chime      *ChimeConfig      `json:"chime,omitempty" doc:"Speak up unasked: in a group where the agent is not in the conversation, a message it would like to add to is answered once the chat pauses, or once the chat has moved on by chime.within. Needs wait."`
+	Stale      *StaleConfig      `json:"stale,omitempty" doc:"In groups, before a reply's first message goes out, when someone else spoke after the agent started it: ask whether whoever asked took the question back, or someone else already answered it, and if so do not send it. The agent then does not stream in groups, so nothing shows before the check."`
+	Pace       *PaceConfig       `json:"pace,omitempty" doc:"How much the agent may follow up and speak up unasked against how much the others talk. Without this block, its defaults."`
+	Addressees *AddresseesConfig `json:"addressees,omitempty" doc:"Judge whom each group message the wake judgment asks about talks to, among the members who spoke last and those it quotes or mentions, and show it in the chat lines of the agent's replies, as a name after →. Needs wake: the agent's own answer is the wake judgment."`
 }
+
+// AddresseesConfig configures judging whom group messages talk to.
+type AddresseesConfig struct {
+	People int     `json:"people,omitempty" minimum:"1" maximum:"9" default:"4" doc:"How many of the members who spoke last in the messages the judgment sees, the sender aside, each message is asked about. Those it quotes or mentions are asked about besides."`
+	Mark   float64 `json:"mark,omitempty" minimum:"0" maximum:"1" default:"0.5" doc:"How sure the judgment must be that a message talks to a member for the chat lines to show it. An agent is shown when its wake judgment passed. With Jev, 0.4 shows about as many as 0.5 with Gemini Decision."`
+}
+
+// The addressees block of a profile that sets none of it; addresseesMost,
+// the most people it may ask about, those the judgments see but the sender.
+const (
+	defaultAddresseesPeople = 4
+	defaultAddresseesMark   = 0.5
+	addresseesMost          = judgeHistory - 1
+)
 
 // PaceConfig configures the agent's share of a group chat: how much it
 // follows up and speaks up unasked, against how much the others talk.
@@ -278,10 +293,9 @@ const (
 	defaultWaitMax = 20 * time.Second
 )
 
-// WakeConfig configures answering messages judged to be addressed to the
-// agent.
+// WakeConfig configures answering messages judged to talk to the agent.
 type WakeConfig struct {
-	Threshold float64 `json:"threshold,omitempty" minimum:"0" maximum:"1" default:"0.7" doc:"How sure the judgment must be that a message is addressed to the agent. When several agents pass, the surest answers."`
+	Threshold float64 `json:"threshold,omitempty" minimum:"0" maximum:"1" default:"0.8" doc:"How sure the judgment must be that a message talks to the agent. When several agents pass, the surest answers."`
 }
 
 // FollowConfig configures answering messages judged to carry on an exchange
@@ -291,8 +305,12 @@ type FollowConfig struct {
 }
 
 const (
-	// defaultWake is the wake threshold of a wake block that sets none.
-	defaultWake = 0.7
+	// defaultWake is the wake threshold of a wake block that sets none. Of
+	// 160 of Eku's group messages labelled by hand, Gemini Decision woke her
+	// at it on 10 that wanted her answer and on none that did not talk to
+	// her; Jev on 7 and none, and at 0.7 on 9 and none. Thanks count as
+	// talking to her and so wake her.
+	defaultWake = 0.8
 	// defaultFollow is the follow threshold of a follow block that sets none.
 	defaultFollow = 0.6
 	// defaultChime is the chime threshold of a chime block that sets none.
@@ -335,6 +353,11 @@ type profile struct {
 	rules       string  // what else counts as talking to it, for judgments
 	lookup      float64 // how sure a judgment must be that it should look things up first; 0 when not asked
 	stale       float64 // how sure the check before a group reply goes out must be to hold it back; 0 when not checked
+	// people is how many of the members who spoke last a judged message is
+	// asked about, as whom it talks to; 0 when they are not judged. mark is
+	// how sure that must be for the chat lines to show a member.
+	people int
+	mark   float64
 	// waitMin and waitMax bound how long it waits in groups for the sender
 	// to finish; waitMax is 0 when it does not wait.
 	waitMin, waitMax time.Duration
@@ -514,6 +537,15 @@ func (c *Config) profiles(providers func(string) (llm.Provider, error)) ([]*prof
 			p.rules = strings.TrimSpace(pc.Judge.Rules)
 			if pc.Judge.Wake != nil {
 				p.wake = cmp.Or(pc.Judge.Wake.Threshold, defaultWake)
+			}
+			if a := pc.Judge.Addressees; a != nil {
+				p.people, p.mark = cmp.Or(a.People, defaultAddresseesPeople), cmp.Or(a.Mark, defaultAddresseesMark)
+				switch {
+				case a.People < 0 || a.People > addresseesMost:
+					refuse(".judge.addressees.people", fmt.Errorf("%d: want 1 to %d", a.People, addresseesMost))
+				case pc.Judge.Wake == nil:
+					refuse(".judge.addressees", errors.New("needs judge.wake: the agent's own answer is the wake judgment"))
+				}
 			}
 			if pc.Judge.Follow != nil {
 				p.follow = cmp.Or(pc.Judge.Follow.Threshold, defaultFollow)

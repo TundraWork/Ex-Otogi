@@ -49,7 +49,7 @@ func (d *decider) Decide(_ context.Context, req decision.Request) (decision.Answ
 			}
 		}
 		for agent, s := range d.scores {
-			if strings.HasPrefix(id, "wake."+agent+".") {
+			if strings.HasPrefix(id, "to."+agent+".") {
 				out[id] = s
 			}
 		}
@@ -114,7 +114,7 @@ func TestWakeByJudgment(t *testing.T) {
 	if !slices.Equal(state.Candidates, []string{"m1"}) || state.History[0].From != "u1 Alice" || state.Agents[0].Rules != "luna is also a game." {
 		t.Fatalf("state %+v", state)
 	}
-	if _, ok := req.Questions["wake.a1.m1"]; !ok || len(req.Questions) != 1 {
+	if _, ok := req.Questions["to.a1.m1"]; !ok || len(req.Questions) != 1 {
 		t.Fatalf("questions %v", req.Questions)
 	}
 	rec := lastReply(h)

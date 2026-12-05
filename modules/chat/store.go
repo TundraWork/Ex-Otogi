@@ -55,6 +55,18 @@ type line struct {
 	// Sticker is what a sticker an agent sent shows; empty for other
 	// messages. It is read from sent, not kept in the transcript.
 	Sticker string
+	// Addressees is whom the judgment found the message talks to, surest
+	// first; nil for messages it did not judge, or whose judgment failed.
+	Addressees []addressee
+}
+
+// addressee is one answer of the judgment about whom a message talks to.
+type addressee struct {
+	Name string  `json:"name"`
+	P    float64 `json:"p"`
+	// Wake is, for an agent, the threshold its wake was judged against
+	// (judge.wake times the sender's factor); zero for a person.
+	Wake float64 `json:"wake,omitempty"`
 }
 
 // record keeps a created or edited message.
@@ -73,6 +85,34 @@ func (s *store) record(ctx context.Context, to otogi.Destination, l line) error 
 	return nil
 }
 
+// address keeps whom the judgment found a message talks to.
+func (s *store) address(ctx context.Context, to otogi.Destination, sourceID string, as []addressee) error {
+	b, err := json.Marshal(as)
+	if err != nil {
+		return fmt.Errorf("chat store: encode addressees: %w", err)
+	}
+	if _, err := s.db.ExecContext(ctx, "UPDATE transcript SET addressees = ? WHERE platform = ? AND account = ? AND conversation = ? AND source_id = ?",
+		string(b), to.Platform, to.Account, to.Conversation, sourceID); err != nil {
+		return fmt.Errorf("chat store: keep addressees: %w", err)
+	}
+	return nil
+}
+
+// spoke reports whether the transcript keeps a message the actor sent in
+// the conversation.
+func (s *store) spoke(ctx context.Context, to otogi.Destination, actor string) (bool, error) {
+	var one int
+	err := s.db.QueryRowContext(ctx, "SELECT 1 FROM transcript WHERE platform = ? AND account = ? AND conversation = ? AND actor_id = ? AND outgoing = 0 AND deleted = 0 LIMIT 1",
+		to.Platform, to.Account, to.Conversation, actor).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("chat store: find sender: %w", err)
+	}
+	return true, nil
+}
+
 // forget marks a deleted message.
 func (s *store) forget(ctx context.Context, platform otogi.PlatformID, account otogi.AccountID, sourceID string) error {
 	if _, err := s.db.ExecContext(ctx, "UPDATE transcript SET deleted = 1 WHERE platform = ? AND account = ? AND source_id = ?", platform, account, sourceID); err != nil {
@@ -83,7 +123,7 @@ func (s *store) forget(ctx context.Context, platform otogi.PlatformID, account o
 
 // lineColumns selects a transcript message, t, with what a sticker an agent
 // sent shows, and the media of a picture it sent again, from sent s.
-const lineColumns = `SELECT t.source_id, t.at, t.actor_id, t.actor_name, t.actor_role, t.outgoing, t.text, t.media, t.reply_to, coalesce(s.sticker, ''), coalesce(s.media, '')
+const lineColumns = `SELECT t.source_id, t.at, t.actor_id, t.actor_name, t.actor_role, t.outgoing, t.text, t.media, t.reply_to, t.addressees, coalesce(s.sticker, ''), coalesce(s.media, '')
 	FROM transcript t LEFT JOIN sent s
 	ON s.platform = t.platform AND s.account = t.account AND s.conversation = t.conversation AND s.source_id = t.source_id`
 
@@ -117,13 +157,18 @@ func (s *store) lines(ctx context.Context, query string, args ...any) ([]line, e
 	for rows.Next() {
 		var l line
 		var at int64
-		var media, resent string
-		if err := rows.Scan(&l.SourceID, &at, &l.ActorID, &l.ActorName, &l.ActorRole, &l.Outgoing, &l.Text, &media, &l.ReplyTo, &l.Sticker, &resent); err != nil {
+		var media, addressees, resent string
+		if err := rows.Scan(&l.SourceID, &at, &l.ActorID, &l.ActorName, &l.ActorRole, &l.Outgoing, &l.Text, &media, &l.ReplyTo, &addressees, &l.Sticker, &resent); err != nil {
 			return nil, fmt.Errorf("chat store: read transcript: %w", err)
 		}
 		l.At = time.UnixMilli(at)
 		if err := json.Unmarshal([]byte(media), &l.Media); err != nil {
 			return nil, fmt.Errorf("chat store: decode media: %w", err)
+		}
+		if addressees != "" {
+			if err := json.Unmarshal([]byte(addressees), &l.Addressees); err != nil {
+				return nil, fmt.Errorf("chat store: decode addressees: %w", err)
+			}
 		}
 		// A picture sent again reads as its original message has it, which
 		// sent keeps: the platform may give it back with no attachment.

@@ -65,15 +65,26 @@ func (m *Module) isOperator(platform otogi.PlatformID, actor string) bool {
 	return m.operators != nil && slices.Contains(m.operators(), string(platform)+":"+actor)
 }
 
-// nameOf is how a model is told who sent a message: the name the people list
-// gives them, then the name the platform shows where it differs, since
-// others mention them by it, the mark of the group owner or an admin by
-// role, the standing the message was sent with, and the operator mark for an
-// operator. The
-// transcript keeps the platform's names, so a changed list applies at once
-// to the recent messages and judgments, which are read from it each time; a
-// thread's turns keep the names they were sent with.
+// nameOf is how a model is told who sent a message: their plainName, the
+// mark of the group owner or an admin by role, the standing the message was
+// sent with, and the operator mark for an operator. The transcript keeps the
+// platform's names, so a changed list applies at once to the recent messages
+// and judgments, which are read from it each time; a thread's turns keep the
+// names they were sent with.
 func (m *Module) nameOf(platform otogi.PlatformID, actor, shown, role string) string {
+	name := m.plainName(platform, actor, shown)
+	if mark := roleMark(role); mark != "" {
+		name += " " + mark
+	}
+	if m.isOperator(platform, actor) {
+		name += " " + operatorMark
+	}
+	return name
+}
+
+// plainName is the name the people list gives someone, then the name the
+// platform shows where it differs, since others mention them by it.
+func (m *Module) plainName(platform otogi.PlatformID, actor, shown string) string {
 	if shown = withoutOperatorMark(shown); shown == "" {
 		shown = actor
 	}
@@ -83,12 +94,6 @@ func (m *Module) nameOf(platform otogi.PlatformID, actor, shown, role string) st
 		if shown != actor { // the platform gives a name
 			name += " (" + shown + ")"
 		}
-	}
-	if mark := roleMark(role); mark != "" {
-		name += " " + mark
-	}
-	if m.isOperator(platform, actor) {
-		name += " " + operatorMark
 	}
 	return name
 }

@@ -2,7 +2,7 @@
 // agent profile answers in the chats on its allowlist when a message starts
 // with one of its keywords, mentions the account, or replies to a message it
 // sent; an agent judged by the decision service also answers group messages
-// judged to be addressed to it, or to carry on an exchange it is in.
+// judged to talk to it, or to carry on an exchange it is in.
 package chat
 
 import (

@@ -201,7 +201,7 @@ func TestABatchWithACallIsNoFollowUp(t *testing.T) {
 				return 0.05, true // not finished: the batch waits
 			}
 			return 0.95, true
-		case strings.HasPrefix(id, "wake."):
+		case strings.HasPrefix(id, "to.a"):
 			if strings.HasPrefix(text, "luna,") {
 				return 0.9, true
 			}
@@ -281,7 +281,7 @@ func TestWakeBeatsFollow(t *testing.T) {
 	h := newJudged(t, d, followProfile("luna", 0.7, 0.5))
 	h.replayAgent(t, "luna", "follow", "hi", 1)
 	h.mustHandle(h.message("Alice", "and you, luna?"))
-	if q := questionsOf(d, 0); !slices.Equal(q, []string{"follow.a1.m2", "wake.a1.m2"}) {
+	if q := questionsOf(d, 0); !slices.Equal(q, []string{"follow.a1.m2", "to.a1.m2"}) {
 		t.Fatalf("questions %v", q)
 	}
 	if rec := lastReply(h); rec["trigger"] != "decision" || rec["judged"].(*judgment).Score != 0.8 {
