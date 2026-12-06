@@ -84,7 +84,12 @@ func (d *describer) Original(_ context.Context, _ otogi.Destination, md otogi.Me
 	return md, nil
 }
 
+// Describe fails at once when ctx has ended, kept description or not: the
+// media module looks the description up first, and that fails.
 func (d *describer) Describe(ctx context.Context, _ otogi.Destination, md otogi.Media) (mediasvc.Description, error) {
+	if err := ctx.Err(); err != nil {
+		return mediasvc.Description{}, err
+	}
 	d.mu.Lock()
 	name := string(md.Source.Locator.Data)
 	d.asked = append(d.asked, name)
@@ -111,7 +116,11 @@ func (d *describer) Describe(ctx context.Context, _ otogi.Destination, md otogi.
 	return mediasvc.Description{}, err
 }
 
-func (d *describer) Lookup(_ context.Context, _ otogi.Destination, md otogi.Media) (mediasvc.Description, bool, error) {
+// Lookup fails once ctx has ended, as the media module's store does.
+func (d *describer) Lookup(ctx context.Context, _ otogi.Destination, md otogi.Media) (mediasvc.Description, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return mediasvc.Description{}, false, err
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	desc, ok := d.kept[string(md.Source.Locator.Data)]
@@ -290,6 +299,19 @@ func TestOneWaitPerMessage(t *testing.T) {
 	}
 }
 
+// A description kept already is used when the reply comes after its
+// deadline, as a batch waiting for its senders to finish can.
+func TestKeptDescriptionPastTheDeadline(t *testing.T) {
+	d := newDescriber()
+	h := newHarnessWith(t, map[string]any{mediasvc.Service: d}, mediaProfile(true))
+	e := h.message("Alice", "", withParts("otogi, look", photo("cat"), photo("dog")))
+	msg, _ := h.m.userContent(context.Background(), e, invocation{h: h}, h.m.byName["otogi"], true, time.Now().Add(-time.Second))
+	text := msg.PlainText()
+	if !strings.Contains(text, "[sticker: a cat eating watermelon, content]") || !strings.Contains(text, "[photo]") {
+		t.Fatalf("content %q, want the kept description and the other picture by its kind", text)
+	}
+}
+
 func TestJudgmentSeesDescriptions(t *testing.T) {
 	media := newDescriber()
 	dec := &decider{scores: map[string]float64{"a1": 0.1}}
@@ -302,8 +324,8 @@ func TestJudgmentSeesDescriptions(t *testing.T) {
 	if got := state.History[len(state.History)-1].Text; got != "[sticker: a cat eating watermelon, content]" {
 		t.Fatalf("the judgment saw %q", got)
 	}
-	if len(media.asked) != 1 || media.asked[0] != "cat" {
-		t.Fatalf("the judgment waited on %v, want the message's picture", media.asked)
+	if len(media.asked) != 0 {
+		t.Fatalf("the judgment waited on %v, which were kept already", media.asked)
 	}
 }
 

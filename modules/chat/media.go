@@ -65,9 +65,18 @@ func (m *Module) awaitDescriptions(ctx context.Context, from otogi.Destination, 
 	}
 }
 
-// awaitDescription returns the description of md, seen at from, waiting
-// until until at most.
+// awaitDescription returns the description of md, seen at from: one kept
+// already, however late it is asked for, or else the one the media module
+// finishes until until at most. A batch waiting for its senders to finish
+// can reply after until, when the description has long been kept.
 func (m *Module) awaitDescription(ctx context.Context, from otogi.Destination, md otogi.Media, until time.Time) (mediasvc.Description, error) {
+	d, ok, err := m.describer.Lookup(ctx, from, md)
+	switch {
+	case err != nil:
+		return mediasvc.Description{}, err
+	case ok:
+		return d, nil
+	}
 	ctx, cancel := context.WithDeadline(ctx, until)
 	defer cancel()
 	return m.describer.Describe(ctx, from, md)
