@@ -230,3 +230,45 @@ func TestAddresseesInBatch(t *testing.T) {
 		t.Errorf("turn %q", text)
 	}
 }
+
+// With judge.addressees, a message judged at least others sure to talk to
+// another member is no follow-up, unless the judgment was at least mark sure
+// it talks to the agent too; without, its follow-up judgment decides alone.
+func TestAddresseesStopFollow(t *testing.T) {
+	for _, c := range []struct {
+		name       string
+		addressees bool
+		toAgent    float64
+		toOther    float64
+		replied    bool
+	}{
+		{"to another member", true, 0.3, 0.9, false},
+		{"to the agent too", true, 0.6, 0.9, true},
+		{"not sure enough it is to another", true, 0.3, 0.6, true},
+		{"whom not judged", false, 0.3, 0.9, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			pc := followProfile("luna", 0.8, 0.5)
+			if c.addressees {
+				pc.Judge.Addressees = &AddresseesConfig{}
+			}
+			d := &decider{follow: map[string]float64{"a1": 0.9}}
+			d.answer = func(id string, _ decision.Request) (float64, bool) {
+				switch {
+				case strings.HasPrefix(id, "to.a1."):
+					return c.toAgent, true
+				case strings.HasPrefix(id, "to.u"):
+					return c.toOther, true
+				}
+				return 0, false
+			}
+			h := newJudged(t, d, pc)
+			h.mustHandle(h.message("Bob", "anyone up?"))
+			h.replayAgent(t, "luna", "follow", "I am!", 1)
+			h.mustHandle(h.message("Alice", "Bob, what are you doing?"))
+			if got := len(h.llm["luna"].requests) == 1; got != c.replied {
+				t.Fatalf("replied %v, want %v; questions %v", got, c.replied, questionsOf(d, len(d.requests)-1))
+			}
+		})
+	}
+}

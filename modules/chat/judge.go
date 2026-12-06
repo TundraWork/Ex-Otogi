@@ -270,8 +270,9 @@ func (m *Module) judge(ctx context.Context, es []otogi.Event, until time.Time) (
 				return nil, err
 			}
 		}
+		others := surestOther(members[i], answers, msgs[i])
 		for _, a := range judged[i] {
-			j, trigger, err := m.woke(ctx, e, a, factors[i], answers, ids[a.p], msgs[i])
+			j, trigger, err := m.woke(ctx, e, a, factors[i], answers, ids[a.p], msgs[i], others)
 			if err != nil {
 				return nil, err
 			}
@@ -286,10 +287,14 @@ func (m *Module) judge(ctx context.Context, es []otogi.Event, until time.Time) (
 // woke is what answers say of agent a and message e: the judgment that wakes
 // it and how, or nil. An agent the message talks to wakes as addressed,
 // whether or not the message also carries on its exchange or is one it would
-// like to add to. A follow-up or chime past the agent's threshold that its
+// like to add to. With judge.addressees, a message judged to talk to another
+// member (others, at least judge.addressees.others) and not to the agent
+// (below mark) is no
+// follow-up, however its follow-up judgment went: the exchange has gone on
+// between others. A follow-up or chime past the agent's threshold that its
 // share holds back is recorded as chat.held, so that judge.pace can be
 // tuned by what it holds back.
-func (m *Module) woke(ctx context.Context, e otogi.Event, a judgedAgent, factor float64, answers decision.Answers, agent, msg string) (*judgment, string, error) {
+func (m *Module) woke(ctx context.Context, e otogi.Event, a judgedAgent, factor float64, answers decision.Answers, agent, msg string, others float64) (*judgment, string, error) {
 	p := a.p
 	if s, ok := answers[toID(agent, msg)]; ok && a.wake && s >= p.wake*factor {
 		return withFactor(judgment{Score: s, Threshold: p.wake * factor}, factor), "decision", nil
@@ -301,6 +306,9 @@ func (m *Module) woke(ctx context.Context, e otogi.Event, a judgedAgent, factor 
 	)
 	switch {
 	case a.follow:
+		if p.people > 0 && others >= p.others && answers[toID(agent, msg)] < p.mark {
+			return nil, "", nil
+		}
 		trigger, base = "follow", p.follow*factor
 		s, ok = answers[followID(agent, msg)]
 	case a.chime:
@@ -520,6 +528,16 @@ func addresseesFrom(judged []judgedAgent, members []addresseeOf, factor float64,
 	}
 	slices.SortStableFunc(out, func(a, b addressee) int { return cmp.Compare(b.P, a.P) })
 	return out
+}
+
+// surestOther is how surely msg talks to any of members, by answers: 0
+// when none was asked about.
+func surestOther(members []addresseeOf, answers decision.Answers, msg string) float64 {
+	surest := 0.0
+	for _, c := range members {
+		surest = max(surest, answers[toID(c.id, msg)])
+	}
+	return surest
 }
 
 func followID(agent, msg string) string { return "follow." + agent + "." + msg }
