@@ -83,8 +83,8 @@ func TestFollowUp(t *testing.T) {
 }
 
 // The follow threshold rises once the agent's share passes what the people
-// talking allow, counting its turns, not its messages. Replies it was called
-// for do not count. The numbers are computed apart, in a reference script.
+// talking allow, counting its messages. Replies it was called for do not
+// count. The numbers are computed apart, in a reference script.
 func TestFollowShare(t *testing.T) {
 	d := &decider{follow: map[string]float64{"a1": 0.1}} // nothing follows up yet
 	h := newJudged(t, d, followProfile("luna", 0, 0.5))
@@ -98,7 +98,7 @@ func TestFollowShare(t *testing.T) {
 	h.replayAgent(t, "luna", "decision", "called again", 6)
 	h.replayAgent(t, "luna", "follow", "4", 4)
 	h.mustHandle(h.message("Carol", "[sticker]"))
-	// luna 4 unasked turns, faded to 3.84 (the two it was called for do
+	// luna 4 unasked messages, faded to 3.84 (the two it was called for do
 	// not count); Alice, Bob, Bob and Carol, then Alice: 2.79 people, a
 	// typical member of 1.77, a share of 2.17 past the 0.64 they allow,
 	// and the threshold 0.5 + 0.3 × 1.53, capped at 0.9.
@@ -114,7 +114,7 @@ func TestFollowShare(t *testing.T) {
 	s, _ := p["share"].(shareOf)
 	if r.Kind != "chat.held" || r.Outcome != "skipped" || r.Event != held.ID || p["profile"] != "luna" || p["trigger"] != "follow" ||
 		p["score"] != 0.85 || p["base"] != 0.5 || !near(p["threshold"].(float64), shareCap) ||
-		!near(s.Ratio, 2.170401762) || !near(s.Allowed, 0.640072171) || !near(s.Turns, 3.837240833) || !near(s.Typical, 1.767986416) || !near(s.People, 2.786179496) {
+		!near(s.Ratio, 2.170401762) || !near(s.Allowed, 0.640072171) || !near(s.Messages, 3.837240833) || !near(s.Typical, 1.767986416) || !near(s.People, 2.786179496) {
 		t.Fatalf("held record %s %s %+v", r.Kind, r.Outcome, r.Payload)
 	}
 	// Alice's third message: 2.57 people, the typical member up to 2.14,
@@ -130,9 +130,10 @@ func TestFollowShare(t *testing.T) {
 	}
 }
 
-// A turn sent as two messages counts once: luna's two lines are one turn, so
-// its share is that of TestFollowUp, 0.497, not twice it.
-func TestFollowShareCountsTurns(t *testing.T) {
+// Each message of a turn counts, as each of a member's does: luna's turn sent
+// as two lines takes twice the share of TestFollowUp's one, 0.993, past the
+// 0.5 one person allows, and the threshold 0.5 + 0.3 × 0.493.
+func TestFollowShareCountsMessages(t *testing.T) {
 	d := &decider{follow: map[string]float64{"a1": 0.9}}
 	h := newJudged(t, d, followProfile("luna", 0, 0.5))
 	h.mustHandle(h.message("Alice", "anyone up?"))
@@ -147,7 +148,7 @@ func TestFollowShareCountsTurns(t *testing.T) {
 	}
 	h.mustHandle(h.message("Alice", "nice, what are you doing?"))
 	j, _ := lastReply(h)["judged"].(*judgment)
-	if j == nil || j.Share == nil || !near(j.Share.Turns, 0.986232704) || !near(j.Share.Ratio, 0.49653432) || j.Threshold != 0.5 {
+	if j == nil || j.Share == nil || !near(j.Share.Messages, 1.972465408) || !near(j.Share.Ratio, 0.99306864) || !near(j.Threshold, 0.647920592) {
 		t.Fatalf("judged %+v", j)
 	}
 }

@@ -38,8 +38,10 @@ import (
 //     which jumps between a few small counts, and not dragged by one member
 //     flooding the chat as a mean is.
 //
-// The share is the agent's faded unasked turns over the typical member's
-// count. The agent may reach crowd - (crowd-alone)·e^(-(k-1)/growth) before
+// The share is the agent's faded unasked messages over the typical member's
+// count, each message counted as a member's is: a reply sent as several
+// messages, or with a sticker after it, takes more of the share than one
+// sent as one. The agent may reach crowd - (crowd-alone)·e^(-(k-1)/growth) before
 // its thresholds rise, pace.step for each typical member's count it is
 // past, up to shareCap: less than the one person talking, a little more in a
 // crowd, never past crowd. The defaults are those Eku ran from 2026-12-02 to
@@ -134,11 +136,11 @@ func (p pace) allowed(people float64) float64 {
 
 // shareOf is an agent's share of a chat, as a judgment records it.
 type shareOf struct {
-	Ratio   float64 `json:"ratio"`   // its turns over the typical member's messages
-	Allowed float64 `json:"allowed"` // the ratio past which its thresholds rise
-	Turns   float64 `json:"turns"`   // its unasked turns, faded
-	Typical float64 `json:"typical"` // the typical member's messages, faded
-	People  float64 `json:"people"`  // the effective number of people talking
+	Ratio    float64 `json:"ratio"`    // its messages over the typical member's
+	Allowed  float64 `json:"allowed"`  // the ratio past which its thresholds rise
+	Messages float64 `json:"messages"` // its unasked messages, faded
+	Typical  float64 `json:"typical"`  // the typical member's messages, faded
+	People   float64 `json:"people"`   // the effective number of people talking
 }
 
 // threshold is base raised by s: step per time past the allowance, up to
@@ -162,26 +164,22 @@ func (m *Module) share(ctx context.Context, e otogi.Event, p *profile) (shareOf,
 	steps := clock(lines, at, p.pace)
 	now := steps[len(steps)-1]
 	members := map[string]float64{}
-	turns := map[int64]float64{}
+	var sent float64
 	for i, l := range lines {
 		w := math.Exp2(-(now - steps[i]) / p.pace.memory)
 		if !l.Outgoing {
 			members[l.ActorID] += w
 			continue
 		}
-		id, name, cause, found, err := m.store.agentTurn(ctx, otogi.EventRef{Platform: to.Platform, Account: to.Account, Conversation: to.Conversation, SourceEvent: otogi.SourceEventID(l.SourceID)})
+		_, name, cause, found, err := m.store.agentTurn(ctx, otogi.EventRef{Platform: to.Platform, Account: to.Account, Conversation: to.Conversation, SourceEvent: otogi.SourceEventID(l.SourceID)})
 		if err != nil {
 			return shareOf{}, err
 		}
 		if found && name == p.Name && unasked(cause) {
-			turns[id] = max(turns[id], w) // a reply sent as two messages is one turn
+			sent += w
 		}
 	}
-	var t float64
-	for _, w := range turns {
-		t += w
-	}
-	return shareOver(t, members, p.pace), nil
+	return shareOver(sent, members, p.pace), nil
 }
 
 // clock is the chat's clock at each of lines, oldest first, and last at at:
@@ -234,8 +232,9 @@ func normalPause(gaps []time.Duration, pauseMax time.Duration) time.Duration {
 	return min(pauseMax, time.Duration(math.Exp(mu+pauseZ*scale)*float64(time.Second)))
 }
 
-// shareOver is the share of turns against members' faded counts.
-func shareOver(turns float64, members map[string]float64, p pace) shareOf {
+// shareOver is the share of the agent's sent messages against members'
+// faded counts.
+func shareOver(sent float64, members map[string]float64, p pace) shareOf {
 	var xs, ws []float64
 	var sum, squares float64
 	for _, a := range members {
@@ -245,13 +244,13 @@ func shareOver(turns float64, members map[string]float64, p pace) shareOf {
 		xs, ws = append(xs, a), append(ws, min(1, a/presentAt))
 		sum, squares = sum+a, squares+a*a
 	}
-	s := shareOf{Turns: turns, Typical: 1, People: 1}
+	s := shareOf{Messages: sent, Typical: 1, People: 1}
 	if squares > 0 {
 		s.People = max(1, sum*sum/squares)
 		typical, _ := huber(xs, ws, typicalScaleMin)
 		s.Typical = max(1, typical)
 	}
-	s.Ratio = turns / s.Typical
+	s.Ratio = sent / s.Typical
 	s.Allowed = p.allowed(s.People)
 	return s
 }
