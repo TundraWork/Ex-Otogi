@@ -82,6 +82,7 @@ type ProfileConfig struct {
 	System        string        `json:"system,omitempty" format:"markdown" doc:"The system prompt: who the agent is and how it talks, in Markdown."`
 	PlainText     bool          `json:"plain_text,omitempty" doc:"Replies are plain text: the agent is not asked for Markdown, and what the model writes is sent as it is, unformatted, the label too. In QQ private chats a streamed reply is still shown as Markdown."`
 	Quote         string        `json:"quote,omitempty" enum:"always,never,when_interrupted" default:"always" doc:"Whether a reply quotes the message it answers: always; never; or when_interrupted, only when the chat said something else after that message before the reply started. A sticker after the reply does the same."`
+	Split         *SplitConfig  `json:"split,omitempty" doc:"Send a reply a paragraph a message, as people type in a chat: each paragraph after a blank line goes as a message of its own, after a pause. A reply with code, a table, a list, or a heading, or of more paragraphs than max_parts, goes as one. Being written, a streamed reply shows its first paragraph only. Only the first message has the label and quotes."`
 	Sources       *bool         `json:"sources,omitempty" default:"true" doc:"End a reply that cites pages, after a web search, with a line linking them: Sources: title, …. Off, the reply ends with what the model wrote; chat.reply still records the pages."`
 	FailureNotes  string        `json:"failure_notes,omitempty" enum:"everywhere,direct_chats" default:"everywhere" doc:"Where a reply says how it failed or that it has no answer (Sorry, I couldn't reply…, Cut short…, I can't answer that…, I have nothing to add.): everywhere; or direct_chats, so that in groups and channels a failed reply sends only what it wrote, or nothing. chat.reply records why either way."`
 	OwnFormat     bool          `json:"own_format,omitempty" doc:"The system prompt does not say how to format a reply, leaving it to the agent's own: it asks neither for Markdown nor, with plain text, for plain text. What the model writes is still read as Markdown unless plain text is on."`
@@ -107,6 +108,13 @@ type NotesConfig struct {
 	Decision string  `json:"decision,omitempty" doc:"A group message the judgment found addressed to the agent (judge.wake)."`
 	Follow   *string `json:"follow,omitempty" default:"(Nobody named you: someone is carrying on the exchange with you. Keep it short.)" doc:"A follow-up (judge.follow)."`
 	Chime    *string `json:"chime,omitempty" default:"(Nobody asked you; you chose to join in. Keep it short.)" doc:"Speaking up unasked (judge.chime)."`
+}
+
+// SplitConfig has an agent send its reply a paragraph a message.
+type SplitConfig struct {
+	MaxParts int             `json:"max_parts,omitempty" minimum:"2" default:"3" doc:"The most messages a reply goes as; one of more paragraphs goes as one. QQ takes at most 5 replies to one message in 5 minutes, a sticker after the reply included."`
+	PauseMin *otogi.Duration `json:"pause_min,omitempty" default:"0.5s" doc:"The pause before a paragraph after the first, as if typed: from this, before one of no characters, rising evenly with its characters to pause_max."`
+	PauseMax *otogi.Duration `json:"pause_max,omitempty" default:"3s" doc:"The pause before a paragraph of 100 characters or more. 0, with pause_min 0, sends them at once."`
 }
 
 // MemoryConfig has an agent keep a memory of each chat it serves.
@@ -334,6 +342,7 @@ type profile struct {
 	resend           bool          // whether it may send a picture of the chat again with resend_media
 	maxStickers      int           // the most stickers the agent's list shows
 	sources          bool          // whether a grounded reply ends with its sources
+	split            *splitOf      // nil when a reply goes as one message
 	memory           *memoryOf     // nil when it keeps no memory
 	search           *searchOf     // nil when its provider runs web_search and url_context itself
 }
@@ -549,6 +558,23 @@ func (c *Config) profiles(providers func(string) (llm.Provider, error)) ([]*prof
 				if p.waitMax == 0 {
 					refuse(".judge.chime", errors.New("needs judge.wait, to wait for the chat to pause"))
 				}
+			}
+		}
+		if sc := pc.Split; sc != nil {
+			p.split = &splitOf{maxParts: cmp.Or(sc.MaxParts, defaultSplitParts), pauseMin: defaultSplitPauseMin, pauseMax: defaultSplitPauseMax}
+			if sc.PauseMin != nil {
+				p.split.pauseMin = time.Duration(*sc.PauseMin)
+			}
+			if sc.PauseMax != nil {
+				p.split.pauseMax = time.Duration(*sc.PauseMax)
+			}
+			switch {
+			case p.split.maxParts < 2:
+				refuse(".split.max_parts", fmt.Errorf("%d: want at least 2", sc.MaxParts))
+			case p.split.pauseMin < 0:
+				refuse(".split.pause_min", errors.New("must not be negative"))
+			case p.split.pauseMin > p.split.pauseMax:
+				refuse(".split.pause_min", fmt.Errorf("%s is longer than pause_max (%s)", p.split.pauseMin, p.split.pauseMax))
 			}
 		}
 		provider, err := providers(pc.Provider)

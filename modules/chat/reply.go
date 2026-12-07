@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -199,7 +200,8 @@ func (m *Module) respond(ctx context.Context, inv otogi.Invocation, a ask, until
 	// The reply is at most two messages, each a stream of its own: "reply",
 	// and "reply-2" for what follows words said before tools. The second is
 	// opened only once it has something to show, so no empty message is
-	// sent or recorded.
+	// sent or recorded. With split, each may go on in more messages
+	// (split.go).
 	//
 	// A reply checked before it goes out (stale.go) is checked once, before
 	// its first message, and does not stream, so nothing shows before.
@@ -217,30 +219,54 @@ func (m *Module) respond(ctx context.Context, inv otogi.Invocation, a ask, until
 	}
 	var refs []otogi.EventRef
 	var shownText []string // what the reply showed, for the next batch's covered
-	stream, said := inv.Stream(ctx, "reply", e.Destination()), false
+	slot, said := "reply", false
+	stream := inv.Stream(ctx, slot, e.Destination())
 	update := func(msg otogi.Message) error {
 		if len(msg.Parts) == 0 || hold {
 			return nil
 		}
 		if stream == nil {
-			stream = inv.Stream(ctx, "reply-2", e.Destination())
+			slot = "reply-2"
+			stream = inv.Stream(ctx, slot, e.Destination())
 		}
 		// An update's @s are not recorded: the message is not done, and may
 		// end with half a name.
-		shown, _ := present(p, last, msg, quote, a.names)
+		shown, _ := present(p, last, p.split.writing(msg), quote, a.names)
 		return stream.Update(ctx, shown)
+	}
+	// shut closes the stream with msg as the chat shows it: with split, its
+	// first paragraph, the rest following as messages of their own, sent on
+	// the stream's slot.2, .3, and on, each after a pause. It returns the @s
+	// of what went out.
+	shut := func(ctx context.Context, msg otogi.Message) ([]otogi.EventRef, mentions, error) {
+		parts := p.split.paragraphs(msg)
+		shown, made := present(p, last, parts[0], quote, a.names)
+		sent, err := stream.Close(ctx, shown)
+		if err != nil {
+			return sent, mentions{}, err
+		}
+		for i, part := range parts[1:] {
+			if err = sleep(ctx, p.split.pauseBefore(part)); err != nil {
+				break
+			}
+			marked, more := a.names.mark(part)
+			var ref otogi.EventRef
+			if ref, err = inv.Send(ctx, slot+"."+strconv.Itoa(i+2), marked); err != nil {
+				break
+			}
+			sent = append(sent, ref)
+			made.add(more)
+		}
+		return sent, made, err
 	}
 	say := func(msg otogi.Message) error {
 		if !passes(ctx, msg.PlainText()) {
 			return errStale
 		}
-		shown, made := present(p, last, msg, quote, a.names)
-		sent, err := stream.Close(ctx, shown)
+		sent, made, err := shut(ctx, msg)
 		refs, stream, said = append(refs, sent...), nil, true
 		shownText = append(shownText, msg.PlainText())
-		if err == nil {
-			a.made.add(made)
-		}
+		a.made.add(made)
 		return err
 	}
 	out, runErr := llm.Run(llm.ContextWithAgent(ctx, p.Name), p.provider, req, tools, last, llm.Limits{Rounds: p.MaxToolRounds, Reserve: *m.cfg.ToolReserve},
@@ -302,22 +328,21 @@ func (m *Module) respond(ctx context.Context, inv otogi.Invocation, a ask, until
 	var closeErr error
 	if stream != nil || len(final.Parts) > 0 {
 		if stream == nil {
-			stream = inv.Stream(cleanup, "reply-2", e.Destination())
+			slot = "reply-2"
+			stream = inv.Stream(cleanup, slot, e.Destination())
 		}
 		// A reply that is only a sticker closes its stream empty, which
 		// shows nothing: not even the agent's label.
-		shown := otogi.Message{}
+		var closed []otogi.EventRef
 		var made mentions
 		if len(final.Parts) > 0 {
-			shown, made = present(p, last, final, quote, a.names)
 			shownText = append(shownText, final.PlainText())
+			closed, made, closeErr = shut(cleanup, final)
+		} else {
+			closed, closeErr = stream.Close(cleanup, otogi.Message{})
 		}
-		var closed []otogi.EventRef
-		closed, closeErr = stream.Close(cleanup, shown)
 		refs = append(refs, closed...)
-		if closeErr == nil {
-			a.made.add(made)
-		}
+		a.made.add(made)
 	}
 	messages := make([]sentMessage, 0, len(refs)+1)
 	for _, ref := range refs {
