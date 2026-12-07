@@ -190,6 +190,11 @@ func (m *Module) respond(ctx context.Context, inv otogi.Invocation, a ask, until
 	if p.memory != nil && p.memory.remember {
 		tools[rememberTool] = (&noter{m: m, p: p, to: e.Destination(), msgs: a.msgs}).tool()
 	}
+	var search *searcher
+	if p.search != nil {
+		search = &searcher{s: p.search}
+		maps.Copy(tools, search.tools())
+	}
 
 	// The reply is at most two messages, each a stream of its own: "reply",
 	// and "reply-2" for what follows words said before tools. The second is
@@ -240,6 +245,9 @@ func (m *Module) respond(ctx context.Context, inv otogi.Invocation, a ask, until
 	}
 	out, runErr := llm.Run(llm.ContextWithAgent(ctx, p.Name), p.provider, req, tools, last, llm.Limits{Rounds: p.MaxToolRounds, Reserve: *m.cfg.ToolReserve},
 		update, say, func(c llm.CallRecord) { m.recordCall(ctx, last, p, c) })
+	if search != nil {
+		out.Sources = search.cited(out.Sources)
+	}
 
 	// The reply is finished even when ctx ended, so the chat is not left
 	// with a partial answer.

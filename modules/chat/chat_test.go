@@ -220,6 +220,11 @@ func newHarnessConfig(t *testing.T, services map[string]any, c Config) *harness 
 		if p.Memory != nil && p.Memory.Provider != "" {
 			h.llm[p.Memory.Provider] = &provider{responses: []llm.Response{answer("none")}}
 		}
+		if p.Search != nil {
+			for _, s := range p.Search.Steps {
+				h.llm[s.Provider] = &provider{responses: []llm.Response{answer("found")}}
+			}
+		}
 		h.host.lists[[2]string{p.Name, group}] = "test"
 	}
 	h.m, err = New(c, func(name string) (llm.Provider, error) {

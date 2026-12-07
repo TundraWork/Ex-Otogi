@@ -87,7 +87,8 @@ type ProfileConfig struct {
 	OwnFormat     bool          `json:"own_format,omitempty" doc:"The system prompt does not say how to format a reply, leaving it to the agent's own: it asks neither for Markdown nor, with plain text, for plain text. What the model writes is still read as Markdown unless plain text is on."`
 	Context       *int          `json:"context,omitempty" minimum:"0" default:"30" doc:"How many recent chat messages the agent sees; 0 for none."`
 	MaxTurns      int           `json:"max_turns,omitempty" minimum:"1" default:"40" doc:"How many turns of a thread are sent, newest kept."`
-	Tools         []string      `json:"tools,omitempty" enum:"web_search,url_context,code_execution" doc:"Built-in tools the agent uses everywhere: web_search, the provider's search (cited Google Search on Gemini, multi-step on DeepSeek); url_context reads linked pages (Gemini, DeepSeek); code_execution runs code (Gemini). Module tools: Tools, below."`
+	Tools         []string      `json:"tools,omitempty" enum:"web_search,url_context,code_execution" doc:"Built-in tools the agent uses everywhere: web_search, the provider's search (cited Google Search on Gemini, multi-step on DeepSeek); url_context reads linked pages (Gemini, DeepSeek); code_execution runs code (Gemini). For any other provider, search has other models run web_search and url_context. Module tools: Tools, below."`
+	Search        *SearchConfig `json:"search,omitempty" doc:"Have other models answer web_search and url_context, for a provider without them, such as an OpenAI-compatible service other than DeepSeek: the agent gets them as functions, web_search and read_page, which the first of steps to answer runs with its own built-in search or page reading. They are then not sent to the provider, and judge.brief looks things up with them. Needs web_search or url_context in tools."`
 	MaxToolRounds int           `json:"max_tool_rounds,omitempty" minimum:"1" default:"8" doc:"The most rounds of tool calls in one reply."`
 	Judge         *JudgeConfig  `json:"judge,omitempty" doc:"Has the decision service judge, in groups, the messages no keyword, reply, or mention triggers. Needs the decision module."`
 	Media         *MediaConfig  `json:"media,omitempty" doc:"Use the media module's descriptions: in the recent messages, the quoted message, and the wake judgment, and, with as_text, in place of the current message's media. Needs the media module, with the agent's chats on its describe list."`
@@ -157,6 +158,23 @@ type ExamineConfig struct {
 
 // defaultExamineTimeout bounds one look an examine block leaves unbounded.
 const defaultExamineTimeout = time.Minute
+
+// SearchConfig has other models answer an agent's web_search and
+// url_context.
+type SearchConfig struct {
+	Steps   []SearchStep   `json:"steps" minItems:"1" ordered:"true" doc:"The models that search and read pages, tried in order: when one fails, is blocked, or answers nothing, the next is tried. Each needs web_search built in, and url_context for read_page: Gemini models have both."`
+	Timeout otogi.Duration `json:"timeout,omitempty" default:"1m" doc:"The longest one search or reading may take, every step tried included; past it, the agent is told it failed."`
+}
+
+// SearchStep is one model that searches for an agent.
+type SearchStep struct {
+	Provider string `json:"provider" minLength:"1" format:"llm-provider" doc:"A language model provider set in the panel under Models, such as gemini."`
+	Model    string `json:"model" minLength:"1" format:"llm-model" doc:"The provider's model ID, for example gemini-3.5-flash."`
+	Thinking string `json:"thinking,omitempty" enum:"minimal,low,medium,high" format:"llm-thinking" doc:"The thinking level; empty is the model's default."`
+}
+
+// defaultSearchTimeout bounds one search a search block leaves unbounded.
+const defaultSearchTimeout = time.Minute
 
 // defaultMaxStickers is the most stickers an agent's list shows unless set:
 // fifty lines, about two thousand characters. Eku's list on dsh was 27.
@@ -303,6 +321,7 @@ type profile struct {
 	maxStickers      int           // the most stickers the agent's list shows
 	sources          bool          // whether a grounded reply ends with its sources
 	memory           *memoryOf     // nil when it keeps no memory
+	search           *searchOf     // nil when its provider runs web_search and url_context itself
 }
 
 // title is what chats know the agent by: its label, or its name.
@@ -494,9 +513,7 @@ func (c *Config) profiles(providers func(string) (llm.Provider, error)) ([]*prof
 			}
 			if pc.Judge.Brief != nil {
 				p.lookup = cmp.Or(pc.Judge.Brief.Lookup, defaultLookup)
-				if !slices.ContainsFunc(p.builtins, func(t llm.ToolSpec) bool {
-					return t.Builtin == llm.BuiltinWebSearch || t.Builtin == llm.BuiltinURLContext
-				}) {
+				if !slices.Contains(pc.Tools, llm.BuiltinWebSearch) && !slices.Contains(pc.Tools, llm.BuiltinURLContext) {
 					refuse(".judge.brief", errors.New("needs web_search or url_context in tools, to look things up with"))
 				}
 			}
@@ -525,6 +542,44 @@ func (c *Config) profiles(providers func(string) (llm.Provider, error)) ([]*prof
 			refuse(".provider", err)
 		}
 		p.provider = provider
+		if sc := pc.Search; sc != nil {
+			s := &searchOf{timeout: cmp.Or(time.Duration(sc.Timeout), defaultSearchTimeout)}
+			if s.timeout < 0 {
+				refuse(".search.timeout", errors.New("must not be negative"))
+			}
+			if len(sc.Steps) == 0 {
+				refuse(".search.steps", errors.New("at least one is required"))
+			}
+			for j, st := range sc.Steps {
+				at := fmt.Sprintf(".search.steps[%d]", j)
+				sp, err := providers(st.Provider)
+				if err != nil {
+					refuse(at+".provider", err)
+				}
+				if st.Model == "" {
+					refuse(at+".model", errors.New("required"))
+				}
+				if !slices.Contains([]string{"", "minimal", "low", "medium", "high"}, st.Thinking) {
+					refuse(at+".thinking", fmt.Errorf("%q: want minimal, low, medium, or high", st.Thinking))
+				}
+				s.steps = append(s.steps, searchStep{SearchStep: st, provider: sp})
+			}
+			p.builtins = slices.DeleteFunc(p.builtins, func(t llm.ToolSpec) bool {
+				switch t.Builtin {
+				case llm.BuiltinWebSearch:
+					s.web = true
+				case llm.BuiltinURLContext:
+					s.read = true
+				default:
+					return false
+				}
+				return true
+			})
+			if !s.web && !s.read {
+				refuse(".search", errors.New("needs web_search or url_context in tools, to answer"))
+			}
+			p.search = s
+		}
 		if mc := pc.Memory; mc != nil {
 			mem := &memoryOf{provider: provider, model: pc.Model, thinking: cmp.Or(mc.Thinking, defaultMemoryThinking), batch: cmp.Or(mc.Batch, defaultMemoryBatch)}
 			switch {
