@@ -284,6 +284,7 @@ func replayIn(t *testing.T, c Config, p ProfileConfig, s replyScene, stickers []
 		pr.provider = provider
 		if pr.memory != nil {
 			pr.memory.provider = provider
+			pr.memory.recaller.provider = provider
 		}
 	}
 	chat := s.Batch[0].ChatKey()

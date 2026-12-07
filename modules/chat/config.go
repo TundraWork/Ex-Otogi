@@ -111,12 +111,20 @@ type NotesConfig struct {
 
 // MemoryConfig has an agent keep a memory of each chat it serves.
 type MemoryConfig struct {
-	Provider string              `json:"provider,omitempty" format:"llm-provider" doc:"The provider of the model that takes messages into the memory and picks what the agent recalls; unset is the agent's own."`
+	Provider string              `json:"provider,omitempty" format:"llm-provider" doc:"The provider of the model that takes messages into the memory, and picks what the agent recalls unless recaller is set; unset is the agent's own."`
 	Model    string              `json:"model,omitempty" format:"llm-model" doc:"That model; unset is the agent's own. Required with provider. A cheap, fast one does."`
 	Thinking string              `json:"thinking,omitempty" enum:"minimal,low,medium,high" format:"llm-thinking" doc:"How much that model thinks; unset is minimal."`
 	Batch    int                 `json:"batch,omitempty" minimum:"20" default:"100" doc:"How many messages out of the agent's sight are taken into its memory at once. Messages about to be pruned are taken however few."`
+	Recaller *RecallerConfig     `json:"recaller,omitempty" doc:"Another model to pick, from the memory, what helps with what the agent wants to recall with recall_memory; unset is the model above. The reply waits for it, at most 30 seconds."`
 	Recall   *MemoryRecallConfig `json:"recall,omitempty" doc:"Before each reply, ask the decision service which of the agent's memories bear on it: those about the people in the chat it sees, and those about the chat itself, up to 60. Up to 3 past the threshold end its turn, in that request alone. Needs the decision module."`
 	Remember bool                `json:"remember,omitempty" doc:"Give the agent remember, to note something at once when someone asks it to remember it or corrects what it remembered, rather than when its batch is taken. The entry says who asked, and is about them; it fades like any other. On Eku's chats, DeepSeek called it for 24 of 24 lines asking it to remember something, and for none of 663 that did not."`
+}
+
+// RecallerConfig is the model that answers an agent's recall_memory.
+type RecallerConfig struct {
+	Provider string `json:"provider" minLength:"1" format:"llm-provider" doc:"A language model provider set in the panel under Models."`
+	Model    string `json:"model" minLength:"1" format:"llm-model" doc:"The provider's model ID."`
+	Thinking string `json:"thinking,omitempty" enum:"minimal,low,medium,high" format:"llm-thinking" doc:"How much that model thinks; unset is minimal."`
 }
 
 // MemoryRecallConfig has memories that bear on a reply brought to it.
@@ -131,13 +139,19 @@ const (
 	defaultMemoryRecall   = 0.8
 )
 
-// memoryOf is a validated memory block.
-type memoryOf struct {
+// memoryModel is a model the memory asks, and how much it thinks.
+type memoryModel struct {
 	provider        llm.Provider
 	model, thinking string
-	batch           int
-	recall          float64 // how sure a memory must be judged to bear on a reply to be brought to it; 0 brings none
-	remember        bool    // whether the agent has the remember tool
+}
+
+// memoryOf is a validated memory block.
+type memoryOf struct {
+	memoryModel             // takes messages into the memory
+	recaller    memoryModel // answers recall_memory
+	batch       int
+	recall      float64 // how sure a memory must be judged to bear on a reply to be brought to it; 0 brings none
+	remember    bool    // whether the agent has the remember tool
 }
 
 // MediaConfig has an agent read the media module's descriptions.
@@ -581,7 +595,7 @@ func (c *Config) profiles(providers func(string) (llm.Provider, error)) ([]*prof
 			p.search = s
 		}
 		if mc := pc.Memory; mc != nil {
-			mem := &memoryOf{provider: provider, model: pc.Model, thinking: cmp.Or(mc.Thinking, defaultMemoryThinking), batch: cmp.Or(mc.Batch, defaultMemoryBatch)}
+			mem := &memoryOf{memoryModel: memoryModel{provider: provider, model: pc.Model, thinking: cmp.Or(mc.Thinking, defaultMemoryThinking)}, batch: cmp.Or(mc.Batch, defaultMemoryBatch)}
 			switch {
 			case mc.Provider != "" && mc.Model == "":
 				refuse(".memory.model", errors.New("required with provider"))
@@ -598,6 +612,19 @@ func (c *Config) profiles(providers func(string) (llm.Provider, error)) ([]*prof
 			}
 			if mem.batch < 20 {
 				refuse(".memory.batch", fmt.Errorf("%d: want at least 20", mc.Batch))
+			}
+			mem.recaller = mem.memoryModel
+			if rc := mc.Recaller; rc != nil {
+				mem.recaller = memoryModel{model: rc.Model, thinking: cmp.Or(rc.Thinking, defaultMemoryThinking)}
+				if mem.recaller.provider, err = providers(rc.Provider); err != nil {
+					refuse(".memory.recaller.provider", err)
+				}
+				if rc.Model == "" {
+					refuse(".memory.recaller.model", errors.New("required"))
+				}
+				if !slices.Contains([]string{"minimal", "low", "medium", "high"}, mem.recaller.thinking) {
+					refuse(".memory.recaller.thinking", fmt.Errorf("%q: want minimal, low, medium, or high", rc.Thinking))
+				}
 			}
 			if mc.Recall != nil {
 				mem.recall = cmp.Or(mc.Recall.Threshold, defaultMemoryRecall)

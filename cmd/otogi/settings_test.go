@@ -312,8 +312,8 @@ func TestModelFieldsHaveTheirProviderBeside(t *testing.T) {
 			}
 		}
 	}
-	if models != 10 { // chat's agents, their memory, and their search steps, media, twitter: a model and its thinking each
-		t.Errorf("%d fields of format llm-model or llm-thinking, want 10", models)
+	if models != 12 { // chat's agents, their memory and its recaller, and their search steps, media, twitter: a model and its thinking each
+		t.Errorf("%d fields of format llm-model or llm-thinking, want 12", models)
 	}
 }
 

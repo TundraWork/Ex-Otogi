@@ -149,6 +149,31 @@ func TestRecallPicks(t *testing.T) {
 	}
 }
 
+// With memory.recaller, its model picks what the agent recalls, and the
+// memory model is not asked.
+func TestRecallAsksTheRecaller(t *testing.T) {
+	t.Parallel()
+	p := rememberer()
+	p.Memory.Recaller = &RecallerConfig{Provider: "rec", Model: "rm", Thinking: "high"}
+	h := newHarness(t, p)
+	h.noted(chat1, "Alice drinks tea", map[string]string{"user:Alice": "Alice"}, noteDay)
+	h.llm["otogi"].responses = []llm.Response{recalling("what Alice drinks"), answer("Tea!")}
+	h.llm["rec"].responses = []llm.Response{answer("1")}
+	h.mustHandle(h.message("Alice", "otogi what do I drink?"))
+	if got, failed := recalled(t, h); got != rememberedHeader+"\n- [2026-10-20] Alice drinks tea" || failed != "" {
+		t.Fatalf("recalled %q (%s)", got, failed)
+	}
+	if len(h.llm["rec"].requests) != 1 || len(h.llm["mem"].requests) != 0 {
+		t.Fatalf("%d requests to the recaller, %d to the memory model; want 1 and 0", len(h.llm["rec"].requests), len(h.llm["mem"].requests))
+	}
+	if req := h.llm["rec"].requests[0]; req.Model != "rm" || req.Thinking != "high" {
+		t.Errorf("model %q thinking %q, want rm and high", req.Model, req.Thinking)
+	}
+	if recs := h.memoryRecords(); len(recs) != 1 || payloadOf(recs[0])["model"] != "rm" {
+		t.Fatalf("records %+v", recs)
+	}
+}
+
 // A batch that rewrites an entry, and merges another away, while a recall
 // of both waits on the memory model keeps what it wrote: the recall only
 // reviews the entry as it is then, and skips the one gone.

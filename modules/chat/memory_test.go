@@ -653,11 +653,18 @@ func TestMemoryConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := m.profiles[0].memory
-	if got == nil || got.model != "m" || got.thinking != "minimal" || got.batch != 100 || got.provider == nil {
+	if got == nil || got.model != "m" || got.thinking != "minimal" || got.batch != 100 || got.provider == nil || got.recaller != got.memoryModel {
 		t.Fatalf("defaults %+v", got)
 	}
-	if m, err := New(Config{Profiles: profile(MemoryConfig{Provider: "cheap", Model: "c", Thinking: "low", Batch: 50})}, providers, nil); err != nil || m.profiles[0].memory.model != "c" || m.profiles[0].memory.batch != 50 {
+	if m, err := New(Config{Profiles: profile(MemoryConfig{Provider: "cheap", Model: "c", Thinking: "low", Batch: 50})}, providers, nil); err != nil || m.profiles[0].memory.model != "c" || m.profiles[0].memory.batch != 50 || m.profiles[0].memory.recaller.model != "c" || m.profiles[0].memory.recaller.thinking != "low" {
 		t.Fatalf("set: %v", err)
+	}
+	m, err = New(Config{Profiles: profile(MemoryConfig{Thinking: "high", Recaller: &RecallerConfig{Provider: "cheap", Model: "r"}})}, providers, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.profiles[0].memory; got.model != "m" || got.thinking != "high" || got.recaller.model != "r" || got.recaller.thinking != "minimal" || got.recaller.provider == nil {
+		t.Fatalf("with a recaller %+v", got)
 	}
 	for name, c := range map[string]struct {
 		mc   MemoryConfig
@@ -667,6 +674,9 @@ func TestMemoryConfig(t *testing.T) {
 		"no such provider":      {MemoryConfig{Provider: "nope", Model: "x"}, "profiles[0].memory.provider"},
 		"provider and no model": {MemoryConfig{Provider: "cheap"}, "profiles[0].memory.model"},
 		"bad thinking":          {MemoryConfig{Thinking: "max"}, "profiles[0].memory.thinking"},
+		"no such recaller":      {MemoryConfig{Recaller: &RecallerConfig{Provider: "nope", Model: "x"}}, "profiles[0].memory.recaller.provider"},
+		"recaller and no model": {MemoryConfig{Recaller: &RecallerConfig{Provider: "cheap"}}, "profiles[0].memory.recaller.model"},
+		"bad recaller thinking": {MemoryConfig{Recaller: &RecallerConfig{Provider: "cheap", Model: "x", Thinking: "max"}}, "profiles[0].memory.recaller.thinking"},
 	} {
 		_, err := New(Config{Profiles: profile(c.mc)}, providers, nil)
 		var se *otogi.SettingError

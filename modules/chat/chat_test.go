@@ -225,6 +225,9 @@ func newHarnessConfig(t *testing.T, services map[string]any, c Config) *harness 
 				h.llm[s.Provider] = &provider{responses: []llm.Response{answer("found")}}
 			}
 		}
+		if p.Memory != nil && p.Memory.Recaller != nil {
+			h.llm[p.Memory.Recaller.Provider] = &provider{responses: []llm.Response{answer("none")}}
+		}
 		h.host.lists[[2]string{p.Name, group}] = "test"
 	}
 	h.m, err = New(c, func(name string) (llm.Provider, error) {

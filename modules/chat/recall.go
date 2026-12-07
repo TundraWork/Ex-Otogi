@@ -1,12 +1,12 @@
 package chat
 
 // An agent with a memory block reads its memory of a chat only through
-// recall_memory: it says what it wants to recall, and the memory model,
-// reading the whole book with the recent chat, picks the entries that help,
-// or none. Of the memory, a reply's prompt has only a note ending the turn
-// that names whom it has notes about, and, with memory.recall, the entries
-// judged to bear on the reply (brought.go), so what has nothing to do with
-// the chat does not come up.
+// recall_memory: it says what it wants to recall, and the memory model, or
+// memory.recaller's, reading the whole book with the recent chat, picks the
+// entries that help, or none. Of the memory, a reply's prompt has only a
+// note ending the turn that names whom it has notes about, and, with
+// memory.recall, the entries judged to bear on the reply (brought.go), so
+// what has nothing to do with the chat does not come up.
 
 import (
 	"context"
@@ -31,10 +31,10 @@ const recallTool = "recall_memory"
 const (
 	// recallMost is the most entries one recall returns.
 	recallMost = 5
-	// recallRecent is how many of the chat's last messages the memory model
+	// recallRecent is how many of the chat's last messages the recaller
 	// reads with what the agent wants to recall.
 	recallRecent = 8
-	// recallTimeout bounds one recall: a request to the memory model, about 5
+	// recallTimeout bounds one recall: a request to the recaller, about 5
 	// seconds with Eku's book of 150 entries.
 	recallTimeout = 30 * time.Second
 )
@@ -118,7 +118,7 @@ func (r *recaller) tool() llm.Tool {
 	})
 }
 
-// recall asks the memory model which entries help with what, and reviews
+// recall asks the recaller which entries help with what, and reviews
 // those it picks: recalled, they are kept longer.
 func (r *recaller) recall(ctx context.Context, what string) (string, error) {
 	m, p, to := r.m, r.p, r.to
@@ -127,7 +127,7 @@ func (r *recaller) recall(ctx context.Context, what string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	payload := map[string]any{"profile": p.Name, "action": "recall", "what": what, "model": p.memory.model, "entries": len(book)}
+	payload := map[string]any{"profile": p.Name, "action": "recall", "what": what, "model": p.memory.recaller.model, "entries": len(book)}
 	recent, err := m.store.newest(ctx, to, recallRecent)
 	if err != nil {
 		return "", err
@@ -149,7 +149,7 @@ func (r *recaller) recall(ctx context.Context, what string) (string, error) {
 	// Only the request is bounded: what follows is the database, and the
 	// record is kept however long it took.
 	gen, cancel := context.WithTimeout(ctx, recallTimeout)
-	resp, err := p.memory.provider.Generate(gen, m.memoryRequest(p, recallRules, content), nil)
+	resp, err := p.memory.recaller.provider.Generate(gen, m.memoryRequest(p, p.memory.recaller, recallRules, content), nil)
 	cancel()
 	if err != nil {
 		payload["failure"], payload["error"] = "request", err.Error()

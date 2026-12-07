@@ -416,7 +416,7 @@ func (m *Module) consolidate(ctx context.Context, b memoryBatch) (memoryOutcome,
 		}
 	}
 	payload := map[string]any{"profile": b.p.Name, "action": "consolidate", "lines": len(b.lines), "from": b.lines[0].At, "to": last.At, "model": b.p.memory.model, "before": bookSize(book)}
-	resp, err := b.p.memory.provider.Generate(ctx, m.memoryRequest(b.p, consolidateRules, strings.Join(parts, "\n\n")), nil)
+	resp, err := b.p.memory.provider.Generate(ctx, m.memoryRequest(b.p, b.p.memory.memoryModel, consolidateRules, strings.Join(parts, "\n\n")), nil)
 	if err != nil {
 		payload["failure"], payload["error"] = "request", err.Error()
 		m.recordMemory(ctx, b.to, "error", started, payload)
@@ -474,16 +474,16 @@ func (m *Module) recordMemory(ctx context.Context, to otogi.Destination, outcome
 	m.host.Record(ctx, otogi.Record{Kind: "chat.memory", Platform: to.Platform, Account: to.Account, Conversation: to.Conversation, Outcome: outcome, Duration: m.now().Sub(started), Payload: payload})
 }
 
-// memoryRequest is a request to p's memory model.
-func (m *Module) memoryRequest(p *profile, rules, content string) llm.Request {
+// memoryRequest is a request to mm, one of p's memory models.
+func (m *Module) memoryRequest(p *profile, mm memoryModel, rules, content string) llm.Request {
 	classes := make([]string, 0, len(memoryClasses))
 	for _, c := range memoryClasses {
 		classes = append(classes, "- "+c.name+": "+c.about)
 	}
 	system := strings.ReplaceAll(rules, "{classes}", strings.Join(classes, "\n"))
 	return llm.Request{
-		Model:    p.memory.model,
-		Thinking: p.memory.thinking,
+		Model:    mm.model,
+		Thinking: mm.thinking,
 		System:   strings.ReplaceAll(system, "{agent}", p.title()),
 		Turns:    []llm.Turn{{Role: llm.RoleUser, Content: otogi.TextMessage(content)}},
 	}
