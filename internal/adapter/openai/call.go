@@ -2,6 +2,7 @@ package openai
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -25,8 +26,11 @@ type call struct {
 	attempts []*attempt
 
 	// Per attempt; see reset.
-	content     strings.Builder
-	reasoning   strings.Builder
+	content   strings.Builder
+	reasoning strings.Builder
+	// reasoningIn is the field the reasoning came in: reasoning_content
+	// (DeepSeek) or reasoning (NanoGPT, OpenRouter); empty before any.
+	reasoningIn string
 	tools       map[int]*toolCall
 	serverCalls json.RawMessage
 	annotations []annotation
@@ -78,6 +82,7 @@ func (c *call) waited(d time.Duration) {
 func (c *call) reset() {
 	c.content.Reset()
 	c.reasoning.Reset()
+	c.reasoningIn = ""
 	c.tools = map[int]*toolCall{}
 	c.serverCalls, c.annotations, c.events, c.finish, c.usage, c.serverUse = nil, nil, nil, "", llm.Usage{}, nil
 }
@@ -95,6 +100,7 @@ type chunk struct {
 		Delta struct {
 			Content          *string `json:"content"`
 			ReasoningContent *string `json:"reasoning_content"`
+			Reasoning        *string `json:"reasoning"`
 			ToolCalls        []struct {
 				Index    int    `json:"index"`
 				ID       string `json:"id"`
@@ -200,6 +206,10 @@ func (c *call) apply(ch chunk) error {
 		d := choice.Delta
 		if d.ReasoningContent != nil {
 			c.reasoning.WriteString(*d.ReasoningContent)
+			c.reasoningIn = "reasoning_content"
+		} else if d.Reasoning != nil {
+			c.reasoning.WriteString(*d.Reasoning)
+			c.reasoningIn = cmp.Or(c.reasoningIn, "reasoning")
 		}
 		if d.Content != nil && *d.Content != "" {
 			c.content.WriteString(*d.Content)
@@ -260,10 +270,12 @@ func (c *call) reply(md string) otogi.Message {
 }
 
 // assistant is the model's turn as the assistant message the service sent,
-// kept as llm.Native and resent as it is.
+// kept as llm.Native and resent as it is: the reasoning under the field it
+// came in.
 type assistant struct {
 	Content          string          `json:"content"`
 	ReasoningContent string          `json:"reasoning_content,omitempty"`
+	Reasoning        string          `json:"reasoning,omitempty"`
 	ToolCalls        []wireCall      `json:"tool_calls,omitempty"`
 	ServerToolCalls  json.RawMessage `json:"server_tool_calls,omitempty"`
 }
@@ -280,7 +292,12 @@ type wireCall struct {
 // response is the finished turn.
 func (c *call) response() llm.Response {
 	md := c.content.String()
-	native := assistant{Content: md, ReasoningContent: c.reasoning.String(), ServerToolCalls: c.serverCalls}
+	native := assistant{Content: md, ServerToolCalls: c.serverCalls}
+	if c.reasoningIn == "reasoning" {
+		native.Reasoning = c.reasoning.String()
+	} else {
+		native.ReasoningContent = c.reasoning.String()
+	}
 	resp := llm.Response{Markdown: md, Usage: c.usage, Finish: finishOf(c.finish)}
 	indexes := make([]int, 0, len(c.tools))
 	for i := range c.tools {

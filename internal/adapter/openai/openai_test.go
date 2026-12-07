@@ -267,6 +267,36 @@ func TestWithheld(t *testing.T) {
 	}
 }
 
+// A service that streams the reasoning as reasoning, as NanoGPT and
+// OpenRouter do, has it recorded and kept, and gets it back under that
+// field.
+func TestReasoningField(t *testing.T) {
+	thinking := func(s string) string {
+		data, _ := json.Marshal(s)
+		return `{"choices":[{"index":0,"delta":{"role":"assistant","content":"","reasoning":` + string(data) + `},"finish_reason":null}]}`
+	}
+	p, srv, rec := setup(t, stream(thinking("The user"), thinking(" asks."), text("Two."), finished("stop")), stream(text("Yes."), finished("stop")))
+	ask := userText("1+1?")
+	resp, err := p.Generate(context.Background(), llm.Request{Model: "z-ai/glm-5.3", Turns: []llm.Turn{ask}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := payload(t, rec.last(t))["reasoning"]; got != "The user asks." {
+		t.Fatalf("recorded reasoning %q", got)
+	}
+	var native map[string]any
+	if err := json.Unmarshal(resp.Turn.Native.Data, &native); err != nil || native["reasoning"] != "The user asks." || native["reasoning_content"] != nil || native["content"] != "Two." {
+		t.Fatalf("native = %s", resp.Turn.Native.Data)
+	}
+	if _, err := p.Generate(context.Background(), llm.Request{Model: "z-ai/glm-5.3", Turns: []llm.Turn{ask, resp.Turn, userText("Sure?")}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	messages, _ := srv.requests()[1]["messages"].([]any)
+	if len(messages) != 3 || !reflect.DeepEqual(messages[1], map[string]any{"role": "assistant", "content": "Two.", "reasoning": "The user asks."}) {
+		t.Fatalf("messages = %v", messages)
+	}
+}
+
 // A function call streams in fragments; the next turn sends the assistant
 // message back as it came, reasoning included, and the results as tool
 // messages.
