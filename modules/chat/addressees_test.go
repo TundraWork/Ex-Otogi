@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"errors"
+	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -129,6 +130,33 @@ func TestAddresseesMarked(t *testing.T) {
 	text := lastUserText(h.llm["luna"].requests[0])
 	if !strings.Contains(text, "Alice → Bob: i am") || strings.Contains(text, "Bob →") {
 		t.Errorf("turn %q", text)
+	}
+}
+
+// The agent's entry keeps its wake threshold times the sender's factor, so
+// that the chat lines show it exactly when the message woke it: at 0.75,
+// under 0.8, a message from someone whose factor is 0.9 shows it.
+func TestAddresseesMarkedWithFactor(t *testing.T) {
+	d := &decider{scores: map[string]float64{"a1": 0.1}}
+	h := newJudged(t, d, addresseesProfile("luna", 4))
+	h.know(PersonConfig{User: "telegram:user:Owner", ThresholdFactor: 0.9})
+	h.mustHandle(h.message("Bob", "anyone around"))
+	scores := map[string]map[string]float64{"i am": {"to.a1": 0.75}, "so what": {"to.a1": 0.9}}
+	d.answer = func(id string, req decision.Request) (float64, bool) {
+		s, ok := scores[asked(id, req)][id[:strings.LastIndex(id, ".")]]
+		return s, ok
+	}
+	h.mustHandle(h.message("Owner", "i am"))
+	got := h.addresseesOf("m2")
+	if len(got) != 1 || got[0].Name != "luna" || got[0].P != 0.75 || math.Abs(got[0].Wake-0.72) > 1e-9 {
+		t.Fatalf("kept %+v, want luna at 0.75 with wake 0.72", got)
+	}
+	if len(h.llm["luna"].requests) != 1 || !strings.Contains(lastUserText(h.llm["luna"].requests[0]), "Owner → luna: i am") {
+		t.Fatalf("the message woke %d replies, turn %q", len(h.llm["luna"].requests), lastUserText(h.llm["luna"].requests[0]))
+	}
+	h.mustHandle(h.message("Carol", "so what"))
+	if text := lastUserText(h.llm["luna"].requests[1]); !strings.Contains(text, "Owner → luna: i am") {
+		t.Errorf("chat lines %q", text)
 	}
 }
 
