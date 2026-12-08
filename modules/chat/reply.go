@@ -94,10 +94,10 @@ func (m *Module) respond(ctx context.Context, inv otogi.Invocation, a ask, until
 	// The recent chat and the notes on the people in it go in this request
 	// only: the thread keeps the message alone.
 	chat := chatXML{answer: asked}
-	var left []line // the recent lines left out as the thread's or the batch's
+	var left, shown []line // the recent lines left out as the thread's or the batch's, and those shown
 	if p.context > 0 {
 		var inRecent []sender
-		if chat.before, chat.after, inRecent, left, err = m.contextLines(ctx, a, path, inBatch, quotedMedia(asked), started); err != nil {
+		if chat.before, chat.after, inRecent, left, shown, err = m.contextLines(ctx, a, path, inBatch, quotedMedia(asked), started); err != nil {
 			return "", err
 		}
 		named = append(inRecent, named...)
@@ -147,6 +147,20 @@ func (m *Module) respond(ctx context.Context, inv otogi.Invocation, a ask, until
 			sent.Content = llm.Join(sent.Content, otogi.TextMessage(recall.note()))
 		}
 	}
+	var read *reader
+	if p.history > 0 {
+		// The recent messages may all have come after the first message to
+		// answer, which read_chat then reads before.
+		read = &reader{m: m, p: p, to: e.Destination(), before: transcriptLine(a.msgs[0])}
+		if len(shown) > 0 && sooner(shown[0], read.before) {
+			read.before = shown[0]
+		}
+		// Shown fewer than context, the agent sees all the chat keeps
+		// before them but its thread's.
+		if len(shown) == p.context {
+			sent.Content = llm.Join(sent.Content, otogi.TextMessage(read.note()))
+		}
+	}
 	if a.brief != nil {
 		note, err := m.broughtNote(ctx, e.Destination(), a.brief.recall)
 		if err != nil {
@@ -186,6 +200,9 @@ func (m *Module) respond(ctx context.Context, inv otogi.Invocation, a ask, until
 	}
 	if recall != nil {
 		tools[recallTool] = recall.tool()
+	}
+	if read != nil {
+		tools[historyTool] = read.tool()
 	}
 	if p.memory != nil && p.memory.remember {
 		tools[rememberTool] = (&noter{m: m, p: p, to: e.Destination(), msgs: a.msgs}).tool()
@@ -762,8 +779,8 @@ func (m *Module) loadMedia(ctx context.Context, inv otogi.Invocation, from otogi
 // message to answer come apart, since they mostly share its minute: the
 // agent's reply to an earlier message, or what the chat said while the agent
 // waited. It returns too the lines it left out, of which the thread's: who
-// sent them may still be mentioned.
-func (m *Module) contextLines(ctx context.Context, a ask, path []storedTurn, inBatch map[string]bool, quoted map[string][]shownMedia, until time.Time) (before, after []xmlMsg, named []sender, left []line, err error) {
+// sent them may still be mentioned; and the lines it shows.
+func (m *Module) contextLines(ctx context.Context, a ask, path []storedTurn, inBatch map[string]bool, quoted map[string][]shownMedia, until time.Time) (before, after []xmlMsg, named []sender, left, shown []line, err error) {
 	p, e := a.p, a.msgs[0]
 	inThread := maps.Clone(inBatch)
 	for _, t := range path {
@@ -782,7 +799,7 @@ func (m *Module) contextLines(ctx context.Context, a ask, path []storedTurn, inB
 	}
 	lines, err := m.store.recent(ctx, e.Destination(), until.Add(time.Millisecond), p.context+len(inThread))
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return nil, nil, nil, nil, nil, err
 	}
 	for _, l := range lines {
 		if inThread[l.SourceID] {
@@ -802,7 +819,7 @@ func (m *Module) contextLines(ctx context.Context, a ask, path []storedTurn, inB
 		}
 		x, err := m.lineMsg(ctx, e.Destination(), l, v)
 		if err != nil {
-			return nil, nil, nil, nil, err
+			return nil, nil, nil, nil, nil, err
 		}
 		if !l.Outgoing {
 			named = append(named, sender{l.ActorID, l.ActorName, l.ActorRole})
@@ -813,7 +830,7 @@ func (m *Module) contextLines(ctx context.Context, a ask, path []storedTurn, inB
 			before = append(before, x)
 		}
 	}
-	return before, after, named, left, nil
+	return before, after, named, left, lines, nil
 }
 
 // toWhom is whom the judgment found a chat line talks to, for an agent with
@@ -861,6 +878,9 @@ func (m *Module) system(p *profile, e otogi.Event, stickers string, roles bool) 
 	if roles {
 		about += aboutRoles
 	}
+	if p.history > 0 {
+		about += aboutHistory
+	}
 	if d := strings.TrimSpace(e.Conversation.Description); d != "" {
 		about += " The chat describes itself as: " + d
 	}
@@ -886,6 +906,11 @@ const aboutAddressees = " `to` is whom a message seems to talk to, guessed from 
 
 // aboutRoles explains the role attribute.
 const aboutRoles = " `role` is the sender's standing in the group, as the platform says: owner or admin."
+
+// aboutHistory tells an agent with read_chat that the chat goes back further
+// than <chat>; its turn also ends with a note when <chat> is full
+// (reader.note).
+const aboutHistory = " `<chat>` holds only the latest messages; " + historyTool + " reads the earlier ones."
 
 // aboutOperators explains the operator attribute, when the bot has operators.
 func (m *Module) aboutOperators() string {

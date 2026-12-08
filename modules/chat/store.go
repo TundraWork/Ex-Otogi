@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"math"
 	"slices"
 	"time"
 
@@ -138,13 +139,33 @@ func (s *store) message(ctx context.Context, to otogi.Destination, sourceID stri
 }
 
 // recent returns up to n messages of the conversation before the given
-// time, oldest first.
+// time, oldest first; of those sent the same millisecond, by source ID, as
+// read_chat reads on from them (linesBack).
 func (s *store) recent(ctx context.Context, to otogi.Destination, before time.Time, n int) ([]line, error) {
 	lines, err := s.lines(ctx, lineColumns+`
-		WHERE t.platform = ? AND t.account = ? AND t.conversation = ? AND t.at < ? AND t.deleted = 0 ORDER BY t.at DESC LIMIT ?`,
+		WHERE t.platform = ? AND t.account = ? AND t.conversation = ? AND t.at < ? AND t.deleted = 0 ORDER BY t.at DESC, t.source_id DESC LIMIT ?`,
 		to.Platform, to.Account, to.Conversation, before.UnixMilli(), n)
 	slices.Reverse(lines)
 	return lines, err
+}
+
+// linesBack returns up to n messages of the chat before l, by time and then
+// source ID, sent from from to until, newest first, deleted ones left out;
+// a zero from or until leaves that end open.
+func (s *store) linesBack(ctx context.Context, to otogi.Destination, l line, from, until time.Time, n int) ([]line, error) {
+	// The range on at, bounded above by l, is where the index starts: read
+	// back batch by batch, each starts where the last ended.
+	lo, hi := int64(math.MinInt64), l.At.UnixMilli()
+	if !from.IsZero() {
+		lo = from.UnixMilli()
+	}
+	if !until.IsZero() {
+		hi = min(hi, until.UnixMilli())
+	}
+	return s.lines(ctx, lineColumns+`
+		WHERE t.platform = ? AND t.account = ? AND t.conversation = ? AND t.deleted = 0 AND (t.at < ? OR t.at = ? AND t.source_id < ?) AND t.at BETWEEN ? AND ?
+		ORDER BY t.at DESC, t.source_id DESC LIMIT ?`,
+		to.Platform, to.Account, to.Conversation, l.At.UnixMilli(), l.At.UnixMilli(), l.SourceID, lo, hi, n)
 }
 
 func (s *store) lines(ctx context.Context, query string, args ...any) ([]line, error) {

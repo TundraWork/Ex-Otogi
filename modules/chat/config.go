@@ -70,32 +70,33 @@ func (c *Config) people() (map[string]person, error) {
 
 // ProfileConfig configures one agent.
 type ProfileConfig struct {
-	Name          string        `json:"name" minLength:"1" doc:"Identifies the agent and names its allowlist. Its threads are stored under it, so it cannot be changed once saved. To replace a profile, add the other in one save and remove it in another." group:"Identity and triggers" groupdoc:"Who the agent is and what makes it answer."`
-	Label         string        `json:"label,omitempty" doc:"When set, starts each reply in bold."`
-	Keywords      []string      `json:"keywords" minItems:"1" doc:"A message starting with one, or a reply to the agent, triggers it. In a group with judge.wake on, they name the agent for the judgment, which decides whether the message talks to it; when the judgment fails, the keyword triggers it."`
-	Mention       bool          `json:"mention,omitempty" doc:"A message mentioning the bot account triggers the agent too; a reply to a card or reminder the account sent for another module does not, though Telegram and QQ count it as one. Of several agents in a chat that set it, the first answers."`
-	Provider      string        `json:"provider" minLength:"1" format:"llm-provider" doc:"A language model provider set in the panel under Models: the name of a Gemini provider, such as gemini, or of an OpenAI-compatible service, such as deepseek." group:"Model" groupdoc:"The language model that writes the replies."`
-	Model         string        `json:"model" minLength:"1" format:"llm-model" images:"media.as_text" doc:"The provider's model ID."`
-	Thinking      string        `json:"thinking,omitempty" enum:"minimal,low,medium,high" format:"llm-thinking" doc:"How much the model thinks before answering; unset is the model's default."`
-	MaxOutput     int           `json:"max_output,omitempty" minimum:"1" doc:"The most tokens a reply may have; unset is the model's default."`
-	Temperature   *float64      `json:"temperature,omitempty" minimum:"0" maximum:"2" doc:"Sampling temperature, 0 to 2; unset is the model's default (1 for Gemini). Higher is livelier, lower more predictable."`
-	System        string        `json:"system,omitempty" format:"markdown" doc:"The system prompt: who the agent is and how it talks, in Markdown." group:"Prompt" groupdoc:"Who the agent is and how it talks."`
-	OwnFormat     bool          `json:"own_format,omitempty" doc:"The system prompt does not say how to format a reply, leaving it to the agent's own: it asks neither for Markdown nor, with plain text, for plain text. What the model writes is still read as Markdown unless plain text is on."`
-	PlainText     bool          `json:"plain_text,omitempty" doc:"Replies are plain text: the agent is not asked for Markdown, and what the model writes is sent as it is, unformatted, the label too. In QQ private chats a streamed reply is still shown as Markdown."`
-	Quote         string        `json:"quote,omitempty" enum:"always,never,when_interrupted" default:"always" doc:"Whether a reply quotes the message it answers: always; never; or when_interrupted, only when the chat said something else after that message before the reply started. A sticker after the reply does the same." group:"Replies" groupdoc:"How a reply goes out."`
-	Split         *SplitConfig  `json:"split,omitempty" doc:"Send a reply a paragraph a message, as people type in a chat: each paragraph after a blank line goes as a message of its own, after a pause. A reply with any formatting (bold, italics, a link, code), a table, a list, or a heading, or of more paragraphs than max_parts, goes as one, so an agent without plain_text splits only its unformatted replies. Being written, a streamed reply shows its first paragraph only. Only the first message has the label and quotes."`
-	Sources       *bool         `json:"sources,omitempty" default:"true" doc:"End a reply that cites pages, after a web search, with a line linking them: Sources: title, …. Off, the reply ends with what the model wrote; chat.reply still records the pages."`
-	FailureNotes  string        `json:"failure_notes,omitempty" enum:"everywhere,direct_chats" default:"everywhere" doc:"Where a reply says how it failed or that it has no answer (Sorry, I couldn't reply…, Cut short…, I can't answer that…, I have nothing to add.): everywhere; or direct_chats, so that in groups and channels a failed reply sends only what it wrote, or nothing. chat.reply records why either way."`
-	Notes         *NotesConfig  `json:"notes,omitempty" doc:"A note ending each turn the model answers, by what started the turn, in that request only. A follow-up and a chime have one by default; other turns none."`
-	Silent        bool          `json:"silent,omitempty" doc:"The agent may end any turn without replying: it has a tool, stay_silent, to send nothing. When to, or not to, is for its prompt and notes to say: with nothing saying so, the model decides on every turn, when called too."`
-	Context       *int          `json:"context,omitempty" minimum:"0" default:"30" doc:"How many recent chat messages the agent sees; 0 for none." group:"What it sees" groupdoc:"How much of the chat and the thread each request carries."`
-	MaxTurns      int           `json:"max_turns,omitempty" minimum:"1" default:"40" doc:"How many turns of a thread are sent, newest kept."`
-	Tools         []string      `json:"tools,omitempty" enum:"web_search,url_context,code_execution" doc:"Built-in tools the agent uses everywhere: web_search, the provider's search (cited Google Search on Gemini, multi-step on DeepSeek); url_context reads linked pages (Gemini, DeepSeek); code_execution runs code (Gemini). An OpenAI-compatible service runs only what its server_tools lists; saving an agent whose provider does not run a tool here is refused, except web_search and url_context that search answers. Only Gemini runs code_execution. Module tools: Tools, below." group:"Tools" groupdoc:"What the agent can look up or do while it answers."`
-	Search        *SearchConfig `json:"search,omitempty" doc:"Have other models answer web_search and url_context, for a provider without them, such as an OpenAI-compatible service other than DeepSeek: the agent gets them as functions, web_search and read_page, which the first of steps to answer runs with its own built-in search or page reading. They are then not sent to the provider, and judge.brief looks things up with them. Needs web_search or url_context in tools; each step must run what it answers, or saving is refused."`
-	MaxToolRounds int           `json:"max_tool_rounds,omitempty" minimum:"1" default:"8" doc:"The most rounds of tool calls in one reply."`
-	Judge         *JudgeConfig  `json:"judge,omitempty" doc:"Has the decision service judge, in groups, the messages no keyword, reply, or mention triggers. Needs the decision module." group:"Group chats" groupdoc:"When the agent speaks in a group without being called. Each person's threshold factor in People also changes how sure the judgment must be." requires:"decision"`
-	Media         *MediaConfig  `json:"media,omitempty" doc:"Use the media module's descriptions: in the recent messages, the quoted message, and the wake judgment, and, with as_text, in place of the current message's media. Needs the media module, with the agent's chats on its describe list." group:"Media" groupdoc:"Pictures, videos, and stickers: how the agent reads them and which it may send." requires:"media/describe"`
-	Memory        *MemoryConfig `json:"memory,omitempty" doc:"Keep a memory of each chat on the agent's allowlist: messages it no longer sees are taken into it in batches by a model, each thing noted fading by its kind unless brought up again or recalled, and forgotten once faded. The agent reads it only by asking, with recall_memory, for what it wants to recall. Kept past the retention, until forgotten or removed from the database." group:"Memory" groupdoc:"What the agent remembers of each chat."`
+	Name          string         `json:"name" minLength:"1" doc:"Identifies the agent and names its allowlist. Its threads are stored under it, so it cannot be changed once saved. To replace a profile, add the other in one save and remove it in another." group:"Identity and triggers" groupdoc:"Who the agent is and what makes it answer."`
+	Label         string         `json:"label,omitempty" doc:"When set, starts each reply in bold."`
+	Keywords      []string       `json:"keywords" minItems:"1" doc:"A message starting with one, or a reply to the agent, triggers it. In a group with judge.wake on, they name the agent for the judgment, which decides whether the message talks to it; when the judgment fails, the keyword triggers it."`
+	Mention       bool           `json:"mention,omitempty" doc:"A message mentioning the bot account triggers the agent too; a reply to a card or reminder the account sent for another module does not, though Telegram and QQ count it as one. Of several agents in a chat that set it, the first answers."`
+	Provider      string         `json:"provider" minLength:"1" format:"llm-provider" doc:"A language model provider set in the panel under Models: the name of a Gemini provider, such as gemini, or of an OpenAI-compatible service, such as deepseek." group:"Model" groupdoc:"The language model that writes the replies."`
+	Model         string         `json:"model" minLength:"1" format:"llm-model" images:"media.as_text" doc:"The provider's model ID."`
+	Thinking      string         `json:"thinking,omitempty" enum:"minimal,low,medium,high" format:"llm-thinking" doc:"How much the model thinks before answering; unset is the model's default."`
+	MaxOutput     int            `json:"max_output,omitempty" minimum:"1" doc:"The most tokens a reply may have; unset is the model's default."`
+	Temperature   *float64       `json:"temperature,omitempty" minimum:"0" maximum:"2" doc:"Sampling temperature, 0 to 2; unset is the model's default (1 for Gemini). Higher is livelier, lower more predictable."`
+	System        string         `json:"system,omitempty" format:"markdown" doc:"The system prompt: who the agent is and how it talks, in Markdown." group:"Prompt" groupdoc:"Who the agent is and how it talks."`
+	OwnFormat     bool           `json:"own_format,omitempty" doc:"The system prompt does not say how to format a reply, leaving it to the agent's own: it asks neither for Markdown nor, with plain text, for plain text. What the model writes is still read as Markdown unless plain text is on."`
+	PlainText     bool           `json:"plain_text,omitempty" doc:"Replies are plain text: the agent is not asked for Markdown, and what the model writes is sent as it is, unformatted, the label too. In QQ private chats a streamed reply is still shown as Markdown."`
+	Quote         string         `json:"quote,omitempty" enum:"always,never,when_interrupted" default:"always" doc:"Whether a reply quotes the message it answers: always; never; or when_interrupted, only when the chat said something else after that message before the reply started. A sticker after the reply does the same." group:"Replies" groupdoc:"How a reply goes out."`
+	Split         *SplitConfig   `json:"split,omitempty" doc:"Send a reply a paragraph a message, as people type in a chat: each paragraph after a blank line goes as a message of its own, after a pause. A reply with any formatting (bold, italics, a link, code), a table, a list, or a heading, or of more paragraphs than max_parts, goes as one, so an agent without plain_text splits only its unformatted replies. Being written, a streamed reply shows its first paragraph only. Only the first message has the label and quotes."`
+	Sources       *bool          `json:"sources,omitempty" default:"true" doc:"End a reply that cites pages, after a web search, with a line linking them: Sources: title, …. Off, the reply ends with what the model wrote; chat.reply still records the pages."`
+	FailureNotes  string         `json:"failure_notes,omitempty" enum:"everywhere,direct_chats" default:"everywhere" doc:"Where a reply says how it failed or that it has no answer (Sorry, I couldn't reply…, Cut short…, I can't answer that…, I have nothing to add.): everywhere; or direct_chats, so that in groups and channels a failed reply sends only what it wrote, or nothing. chat.reply records why either way."`
+	Notes         *NotesConfig   `json:"notes,omitempty" doc:"A note ending each turn the model answers, by what started the turn, in that request only. A follow-up and a chime have one by default; other turns none."`
+	Silent        bool           `json:"silent,omitempty" doc:"The agent may end any turn without replying: it has a tool, stay_silent, to send nothing. When to, or not to, is for its prompt and notes to say: with nothing saying so, the model decides on every turn, when called too."`
+	Context       *int           `json:"context,omitempty" minimum:"0" default:"30" doc:"How many recent chat messages the agent sees; 0 for none." group:"What it sees" groupdoc:"How much of the chat and the thread each request carries."`
+	History       *HistoryConfig `json:"history,omitempty" doc:"Give the agent read_chat, to read the chat's messages from before the recent ones it sees, as far back as the retention keeps them: by words they or their media's descriptions contain, by time, by who sent them, or these together. It reads the database and asks no model. The lines it returns name no media by ID, for examine_media or resend_media."`
+	MaxTurns      int            `json:"max_turns,omitempty" minimum:"1" default:"40" doc:"How many turns of a thread are sent, newest kept."`
+	Tools         []string       `json:"tools,omitempty" enum:"web_search,url_context,code_execution" doc:"Built-in tools the agent uses everywhere: web_search, the provider's search (cited Google Search on Gemini, multi-step on DeepSeek); url_context reads linked pages (Gemini, DeepSeek); code_execution runs code (Gemini). An OpenAI-compatible service runs only what its server_tools lists; saving an agent whose provider does not run a tool here is refused, except web_search and url_context that search answers. Only Gemini runs code_execution. Module tools: Tools, below." group:"Tools" groupdoc:"What the agent can look up or do while it answers."`
+	Search        *SearchConfig  `json:"search,omitempty" doc:"Have other models answer web_search and url_context, for a provider without them, such as an OpenAI-compatible service other than DeepSeek: the agent gets them as functions, web_search and read_page, which the first of steps to answer runs with its own built-in search or page reading. They are then not sent to the provider, and judge.brief looks things up with them. Needs web_search or url_context in tools; each step must run what it answers, or saving is refused."`
+	MaxToolRounds int            `json:"max_tool_rounds,omitempty" minimum:"1" default:"8" doc:"The most rounds of tool calls in one reply."`
+	Judge         *JudgeConfig   `json:"judge,omitempty" doc:"Has the decision service judge, in groups, the messages no keyword, reply, or mention triggers. Needs the decision module." group:"Group chats" groupdoc:"When the agent speaks in a group without being called. Each person's threshold factor in People also changes how sure the judgment must be." requires:"decision"`
+	Media         *MediaConfig   `json:"media,omitempty" doc:"Use the media module's descriptions: in the recent messages, the quoted message, and the wake judgment, and, with as_text, in place of the current message's media. Needs the media module, with the agent's chats on its describe list." group:"Media" groupdoc:"Pictures, videos, and stickers: how the agent reads them and which it may send." requires:"media/describe"`
+	Memory        *MemoryConfig  `json:"memory,omitempty" doc:"Keep a memory of each chat on the agent's allowlist: messages it no longer sees are taken into it in batches by a model, each thing noted fading by its kind unless brought up again or recalled, and forgotten once faded. The agent reads it only by asking, with recall_memory, for what it wants to recall. Kept past the retention, until forgotten or removed from the database." group:"Memory" groupdoc:"What the agent remembers of each chat."`
 }
 
 // NotesConfig is the note ending a turn, by what started it: the triggers
@@ -116,6 +117,14 @@ type SplitConfig struct {
 	PauseMin *otogi.Duration `json:"pause_min,omitempty" default:"0.5s" doc:"The pause before a paragraph after the first, as if typed: from this, before one of no characters, rising evenly with its characters to pause_max."`
 	PauseMax *otogi.Duration `json:"pause_max,omitempty" default:"3s" doc:"The pause before a paragraph of 100 characters or more. 0, with pause_min 0, sends them at once."`
 }
+
+// HistoryConfig gives an agent read_chat.
+type HistoryConfig struct {
+	Lines int `json:"lines,omitempty" minimum:"1" default:"40" doc:"The most lines one read_chat returns, those around each match included; past it, the newest are returned, and the agent is told where to read on from. Eku's main group keeps some 800 messages a day, 24,000 in 30 days."`
+}
+
+// defaultHistoryLines bounds one read_chat a history block leaves unbounded.
+const defaultHistoryLines = 40
 
 // MemoryConfig has an agent keep a memory of each chat it serves.
 type MemoryConfig struct {
@@ -357,6 +366,7 @@ type profile struct {
 	waitMin, waitMax time.Duration
 	resend           bool      // whether it may send a picture of the chat again with resend_media
 	maxStickers      int       // the most stickers the agent's list shows
+	history          int       // the most lines one read_chat returns; 0 when it has none
 	sources          bool      // whether a grounded reply ends with its sources
 	split            *splitOf  // nil when a reply goes as one message
 	memory           *memoryOf // nil when it keeps no memory
@@ -578,6 +588,11 @@ func (c *Config) profiles(providers func(string) (llm.Provider, error)) ([]*prof
 				if p.waitMax == 0 {
 					refuse(".judge.chime", errors.New("needs judge.wait, to wait for the chat to pause"))
 				}
+			}
+		}
+		if hc := pc.History; hc != nil {
+			if p.history = cmp.Or(hc.Lines, defaultHistoryLines); p.history < 1 {
+				refuse(".history.lines", fmt.Errorf("%d: want at least 1", hc.Lines))
 			}
 		}
 		if sc := pc.Split; sc != nil {
