@@ -3,6 +3,7 @@ package chat
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -77,6 +78,41 @@ func TestSplitLeavesAReplyWhole(t *testing.T) {
 		if got := h.streams[0].final.PlainText(); got != "Otogi\n"+text || len(h.sends) != 0 {
 			t.Errorf("%s: sent %q and %d more", name, got, len(h.sends))
 		}
+	}
+}
+
+// A reply with formatting goes as one message, its formatting kept: a
+// paragraph sent on its own is plain text.
+func TestSplitLeavesAFormattedReplyWhole(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, splitter(3))
+	r := paragraphed("Tea is **best**.\n\nBye.")
+	r.Turn.Content = otogi.TextMessage("Tea is best.\n\nBye.")
+	r.Turn.Content.Parts[0].Annotations = []otogi.Annotation{{Offset: 7, Length: 4, Kind: otogi.AnnotationBold}}
+	h.llm["otogi"].responses = []llm.Response{r}
+	h.mustHandle(h.message("Alice", "otogi, hi"))
+	final := h.streams[0].final
+	if final.PlainText() != "Otogi\nTea is best.\n\nBye." || len(h.sends) != 0 {
+		t.Fatalf("sent %q and %d more", final.PlainText(), len(h.sends))
+	}
+	if !slices.ContainsFunc(final.Parts[0].Annotations, func(a otogi.Annotation) bool {
+		return a.Kind == otogi.AnnotationBold && final.Parts[0].Text[a.Offset:a.Offset+a.Length] == "best"
+	}) {
+		t.Errorf("formatting lost: %+v", final.Parts[0].Annotations)
+	}
+}
+
+// The @s of each paragraph that went out are recorded with the reply's.
+func TestSplitRecordsMentionsOfEachParagraph(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, splitter(3))
+	h.llm["otogi"].responses = []llm.Response{paragraphed("Hi!\n\n@Alice how are you?")}
+	h.mustHandle(h.message("Alice", "otogi, hi"))
+	if len(h.sends) != 1 || len(mentionsIn(h.sends[0].msg)) != 1 {
+		t.Fatalf("sends %+v, want the second paragraph with its @", h.sends)
+	}
+	if got, _ := h.lastReply()["mentions"].([]mentionRecord); !slices.Equal(got, []mentionRecord{{"Alice", "user:Alice"}}) {
+		t.Errorf("recorded mentions %v", got)
 	}
 }
 

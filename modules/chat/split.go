@@ -42,7 +42,8 @@ var (
 )
 
 // paragraphs is msg as s sends it: a message a paragraph, or msg alone when
-// it is not a single text part of 2 to maxParts paragraphs, or has code, a
+// it is not a single text part of 2 to maxParts paragraphs, or has
+// formatting, which a paragraph sent as plain text would lose, code, a
 // table, a list, or a heading. s may be nil.
 func (s *splitOf) paragraphs(msg otogi.Message) []otogi.Message {
 	text, ok := s.text(msg)
