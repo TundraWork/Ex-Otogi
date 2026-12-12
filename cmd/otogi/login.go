@@ -97,5 +97,9 @@ func logInWithPassword(ctx context.Context, steps loginSteps, cfg telegram.Sessi
 	}
 }
 
-// typo reports a value Telegram refused, which the operator may type again.
-func typo(err error) bool { return errors.Is(err, otogi.ErrInvalid) }
+// typo reports a value the operator typed that Telegram refused, which they
+// may type again; a refused api_id is the saved settings', not theirs.
+func typo(err error) bool {
+	var refused *otogi.SettingError
+	return errors.As(err, &refused) && refused.Path != "app_id"
+}

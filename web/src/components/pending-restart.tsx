@@ -105,11 +105,7 @@ export function PendingRestart() {
             {pending.length === 1 ? "has" : "have"} saved settings the bot has not started with: it runs with the ones
             it started with until it restarts.
             {pending.some((s) => s.id === accountsPage.section) && (
-              <>
-                {" "}
-                A Telegram account added since has to be logged in first, with{" "}
-                <span className="font-mono text-[13px]">otogi login &lt;account&gt;</span> on the server.
-              </>
+              <> A Telegram account added since has to be logged in first, with Log in on the Accounts page.</>
             )}
           </p>
         </Notice>

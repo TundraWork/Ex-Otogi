@@ -217,6 +217,9 @@ func refused(err error) error {
 		path   string
 		reason error
 	}{
+		// The panel logs a new account in before it is saved, so this is
+		// where a mistyped api_id or api_hash shows first.
+		"API_ID_INVALID":          {"app_id", errors.New("this api_id and api_hash are no application Telegram knows: copy both from my.telegram.org")},
 		"PHONE_NUMBER_INVALID":    {"phone", errors.New("not a phone number Telegram takes: write it in international format, such as +81 90 1234 5678")},
 		"PHONE_NUMBER_BANNED":     {"phone", errors.New("this phone number is banned from Telegram")},
 		"PHONE_NUMBER_UNOCCUPIED": {"phone", errSignUpUnsupported},

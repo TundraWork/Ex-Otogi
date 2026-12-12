@@ -93,7 +93,7 @@ Two are read when the process starts, so saving one stores it and a restart appl
 
 `GET /api/system` tells a pending restart: for these two, `running` is the revision the process started with, and `revision` the saved one. `POST /api/restart` stops the bot as `POST /api/shutdown` does, with exit code 75, and the supervisor starts it again; wait for `/readyz`. If it does not come back, it has to be started on the server: look at the service's log for why.
 
-To add a Telegram account, in this order: save the account, log it in on the server with `otogi login <account>`, then restart. Restarted before the login, the account's driver fails to start and the bot stays down (see below).
+To add a Telegram account, log it in before the restart: add it, press Save, and use Log in beside it in the review (or afterwards, above the Accounts form, where saved accounts the bot does not run are listed), then restart. `otogi login <account>` on the server does the same when the panel cannot be opened. Restarted before the login, the account's driver fails to start and the bot stays down (see below).
 
 `GET /api/system/startup` shows what stays in `otogi.yaml` (the data directory, the management API's address, the panel's URL and its sign-in), with the file's path; those are changed in the file on the server.
 

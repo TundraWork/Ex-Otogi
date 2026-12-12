@@ -19,13 +19,15 @@ The schema is managed by goose migrations embedded in the binary and applied at 
 
 ## Login
 
-Add the account in the panel first (its name, `app_id`, and `app_hash` as a secret), then log it in once on the server, interactively, and only then restart the bot, which starts the account's driver:
+Log the account in before the restart that starts its driver. In the panel, add the account (its name, `app_id`, and `app_hash` as a secret) and press Save: the review lists the new Telegram account with Log in, which asks for the phone number, the login code Telegram sends, and the 2FA password if one is set, a request for each, and writes the session file where the account will run from. The login uses the settings in the form, so it can come before the save. An account saved earlier and not running yet is listed above the Accounts form with Log in too. A wrong code or password is asked for again; an expired code needs Start over. Each step is recorded as `telegram.login`, without what was typed. An account the bot runs cannot be logged in again (409): it is logged in, and two processes writing one session file break it.
+
+When the panel cannot be opened, log in on the server, interactively:
 
 ```sh
 otogi login main
 ```
 
-It prompts for the phone number, the login code Telegram sends, and the 2FA password if one is set (not echoed), then saves the session and exits. It touches no database. `otogi login` reads the account from the settings saved in the panel, so it works while the bot runs without the account. `otogi run` never prompts: if a session is not logged in, startup fails with a message to run `otogi login`, and the bot stays down until the account is logged in or the change is taken back (see [The bot does not start after a settings change](control-panel.md#the-bot-does-not-start-after-a-settings-change)). Signing up new accounts is not supported; create the account with an official client first.
+It prompts for the phone number, the login code Telegram sends, and the 2FA password if one is set (not echoed), then saves the session and exits; a wrong code or password is asked for again, and an expired code is sent again. It touches no database. `otogi login` reads the account from the settings saved in the panel, so it works while the bot runs without the account. `otogi run` never prompts: if a session is not logged in, startup fails with a message to run `otogi login`, the panel being down with the bot, and the bot stays down until the account is logged in or the change is taken back (see [The bot does not start after a settings change](control-panel.md#the-bot-does-not-start-after-a-settings-change)). Signing up new accounts is not supported; create the account with an official client first.
 
 ## How updates flow
 

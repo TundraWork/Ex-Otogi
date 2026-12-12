@@ -105,6 +105,10 @@ func TestSendCodeRefusals(t *testing.T) {
 			}
 		})
 	}
+	_, err := telegramAnswers(func(bin.Encoder) (bin.Encoder, error) { return nil, tgerr.New(400, "API_ID_INVALID") }).sendCode(context.Background(), "+8190")
+	if path := settingPath(t, err); path != "app_id" {
+		t.Fatalf("path %q of %v", path, err)
+	}
 }
 
 func TestSignIn(t *testing.T) {

@@ -52,11 +52,14 @@ export function SectionPage({
   page,
   about,
   review,
+  above,
   children,
 }: {
   page: (typeof sectionPages)[number];
   about: ReactNode;
   review?: Review;
+  /** above comes before the settings card. */
+  above?: ReactNode;
   /** children follow the settings card. */
   children?: ReactNode;
 }) {
@@ -68,6 +71,7 @@ export function SectionPage({
     <SettingsPage page={page} about={about}>
       <div className="mt-6 flex max-w-4xl flex-col gap-4">
         {applies && <PendingRestart />}
+        {above}
         <Suspense fallback={<Skeleton className="h-96 w-full rounded-2xl" />}>
           <SettingsCard
             of={{ section: page.section }}

@@ -18,7 +18,7 @@ import (
 
 // accountsSettings is the system:accounts section.
 type accountsSettings struct {
-	Telegram []telegramSettings `json:"telegram,omitempty" doc:"Telegram user accounts. A new one is logged in on the server, with otogi login and its name, before the restart that starts it."`
+	Telegram []telegramSettings `json:"telegram,omitempty" doc:"Telegram user accounts. A new one is logged in before the restart that starts it: with Log in when saving it, or with otogi login and its name on the server."`
 	QQ       []qqSettings       `json:"qq,omitempty" doc:"QQ bots, of the QQ Open Platform (q.qq.com)."`
 }
 

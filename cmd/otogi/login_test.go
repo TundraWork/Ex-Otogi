@@ -130,6 +130,20 @@ func TestLoginStopsOnAFailure(t *testing.T) {
 	}
 }
 
+// A refused api_id is the saved settings' to fix: asking for the phone
+// number again would be refused the same way.
+func TestLoginStopsOnARefusedApplication(t *testing.T) {
+	t.Parallel()
+	steps := telegramOf(false, false)
+	steps.sendCode = func(context.Context, telegram.SessionConfig, string) (telegram.SentCode, error) {
+		return telegram.SentCode{}, &otogi.SettingError{Path: "app_id", Err: errors.New("unknown api_id")}
+	}
+	s := &script{answers: []string{"+8190"}}
+	if _, err := logIn(context.Background(), steps, telegram.SessionConfig{}, s); !errors.Is(err, otogi.ErrInvalid) {
+		t.Fatalf("error %v", err)
+	}
+}
+
 func TestLoginAnUnknownAccount(t *testing.T) {
 	t.Parallel()
 	s := &moduleSettings{store: openStore(t), kinds: moduleKinds}
