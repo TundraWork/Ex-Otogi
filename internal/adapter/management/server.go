@@ -52,6 +52,9 @@ type ServerConfig struct {
 	System System
 	// Secrets serves the secret routes; without it they are absent.
 	Secrets Secrets
+	// TelegramLogins serves the Telegram login routes; without it they are
+	// absent.
+	TelegramLogins TelegramLogins
 	// Stickers returns the running media module's sticker service, or
 	// false when it is not running; without it the sticker routes are absent.
 	Stickers func() (media.StickerAdmin, bool)
@@ -318,6 +321,9 @@ func newAPI(cfg ServerConfig, signIn *signIn, every bool) (*http.ServeMux, huma.
 	}
 	if cfg.Secrets != nil || every {
 		registerSecrets(api, cfg.Secrets)
+	}
+	if cfg.TelegramLogins != nil || every {
+		registerTelegramLogins(api, cfg.TelegramLogins)
 	}
 	if signIn != nil || every {
 		registerSignIn(api, signIn)

@@ -656,6 +656,87 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/system/accounts/telegram/{account}/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start logging a Telegram account in
+         * @description Uses the settings in the body, saved or not, so a new account can be logged in before it is saved. Starting again drops what was done. Answers done when the session is logged in already. Refused with 409 for an account this process runs, by name or by session file.
+         */
+        post: operations["telegram-login-start"];
+        /** Drop a Telegram login under way */
+        delete: operations["telegram-login-cancel"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/accounts/telegram/{account}/login/code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign a Telegram account in with the code Telegram sent
+         * @description A wrong or expired code is a 422 at code; a wrong one may be sent again, and an expired one needs the login started again. Answers password for an account with two-step verification.
+         */
+        post: operations["telegram-login-code"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/accounts/telegram/{account}/login/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Finish a Telegram login with the two-step verification password
+         * @description A wrong password is a 422 at password, and may be sent again.
+         */
+        post: operations["telegram-login-password"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/system/accounts/telegram/{account}/login/phone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a Telegram login code to the account's phone number
+         * @description A number Telegram refuses is a 422 at phone, and may be sent again. Answers done when Telegram logged the session in without a code.
+         */
+        post: operations["telegram-login-phone"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/models/providers": {
         parameters: {
             query?: never;
@@ -1607,6 +1688,48 @@ export interface components {
         TaskPage: {
             more: boolean;
             tasks: components["schemas"]["Task"][];
+        };
+        "Telegram-login-codeRequest": {
+            code: string;
+        };
+        "Telegram-login-passwordRequest": {
+            password: string;
+        };
+        "Telegram-login-phoneRequest": {
+            /** @description In international format, such as +81 90 1234 5678. */
+            phone: string;
+        };
+        TelegramLoginAccount: {
+            /** @description A reference to the secret holding the application's api_hash, such as ${OTOGI_TELEGRAM_APP_HASH}. */
+            app_hash: string;
+            /**
+             * Format: int64
+             * @description The application's api_id.
+             */
+            app_id: number;
+            /** @description The session file; unset is telegram/<account>/session.json in the data directory. */
+            session?: string;
+        };
+        TelegramLoginStep: {
+            /** @description With done: the account logged in, as First Last (@username, id N). */
+            as?: string;
+            /** @description With password: the hint its owner set. */
+            hint?: string;
+            /**
+             * Format: int64
+             * @description With code: how many characters it has, when Telegram says.
+             */
+            length?: number;
+            /**
+             * @description What the login waits for, or done.
+             * @enum {string}
+             */
+            step: "phone" | "code" | "password" | "done";
+            /**
+             * @description With code: where Telegram sent it; unset for a way Telegram added later.
+             * @enum {string}
+             */
+            via?: "app" | "sms" | "call" | "flash_call" | "missed_call" | "email" | "fragment" | "firebase";
         };
         Trace: {
             records: components["schemas"]["Entry"][];
@@ -3046,6 +3169,180 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Section"][] | null;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "telegram-login-start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account's name, as the Accounts section has it. */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelegramLoginAccount"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramLoginStep"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "telegram-login-cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account's name, as the Accounts section has it. */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "telegram-login-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account's name, as the Accounts section has it. */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Telegram-login-codeRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramLoginStep"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "telegram-login-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account's name, as the Accounts section has it. */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Telegram-login-passwordRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramLoginStep"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    "telegram-login-phone": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The account's name, as the Accounts section has it. */
+                account: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Telegram-login-phoneRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramLoginStep"];
                 };
             };
             /** @description Error */

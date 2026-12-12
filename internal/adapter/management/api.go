@@ -139,7 +139,7 @@ func problem(err error) error {
 		return huma.Error412PreconditionFailed(err.Error())
 	case errors.Is(err, ErrNotFound):
 		return huma.Error404NotFound(err.Error())
-	case errors.Is(err, ErrInUse):
+	case errors.Is(err, ErrInUse), errors.Is(err, ErrLoginStep):
 		return huma.Error409Conflict(err.Error())
 	case errors.As(err, &upstream):
 		return huma.Error502BadGateway(err.Error())

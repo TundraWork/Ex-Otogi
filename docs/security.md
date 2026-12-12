@@ -4,7 +4,7 @@ Ex-Otogi runs on a host the operator controls, for one operator. Security covers
 
 ## Credentials
 
-- A platform account's credential (Telegram's `app_hash`, QQ's `app_secret`) is a setting saved as a reference to a secret, like a language model key (below). The Telegram phone number, login code, and 2FA password are typed into `otogi login` on the server, never passed as command-line arguments, and not stored.
+- A platform account's credential (Telegram's `app_hash`, QQ's `app_secret`) is a setting saved as a reference to a secret, like a language model key (below). The Telegram phone number, login code, and 2FA password are typed into the control panel's login, where they travel only in the bodies of the login requests, or into `otogi login` on the server, never passed as command-line arguments. They are not stored, recorded, or logged, and a refused login request does not get them back.
 - The gotd session file is equivalent to a logged-in account. Keep it, together with the SQLite databases, in a data directory readable only by the service user.
 - The bilibili module's `sessdata` secret, a Bilibili login, is equivalent to that logged-in Bilibili account. It is a stored secret like the others (below). The module hands it to yt-dlp in a cookie file only the service user can read, removed when yt-dlp exits, never on a command line or in an environment variable.
 - Credentials are not written to logs or the event log. They are configuration, not event data, so nothing needs redacting: just do not log them.

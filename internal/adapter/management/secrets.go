@@ -59,11 +59,11 @@ type secretChanged struct {
 // putSecret is the one operation whose request carries a secret.
 const putSecret = "put-secret"
 
-// withoutSecretValues keeps the values of a refused put-secret request out
-// of the answer: huma's validation errors carry them, down to the whole
-// body.
+// withoutSecretValues keeps the values of a refused put-secret or login
+// request out of the answer: huma's validation errors carry them, down to
+// the whole body.
 func withoutSecretValues(ctx huma.Context, _ string, v any) (any, error) {
-	if model, ok := v.(*huma.ErrorModel); ok && ctx.Operation().OperationID == putSecret {
+	if model, ok := v.(*huma.ErrorModel); ok && (ctx.Operation().OperationID == putSecret || loginCredentials[ctx.Operation().OperationID]) {
 		for _, detail := range model.Errors {
 			detail.Value = nil
 		}

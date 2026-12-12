@@ -197,6 +197,10 @@ func run(ctx context.Context, cfg Config, newLog func(format string) *slog.Logge
 				requestShutdown()
 			},
 			Shutdown: requestShutdown, Modules: newModuleAPI(settings), System: newSystemAPI(settings), Secrets: newModuleAPI(settings), Media: routes.FetchMedia, Version: version(),
+			TelegramLogins: newTelegramLogins(telegramSteps(), cfg.DataDir, func(ctx context.Context) (func(string) (string, bool), error) {
+				stored, err := settings.storedSecrets(ctx)
+				return settings.environmentWith(stored).secret, err
+			}, telegramAccounts, events, log),
 			Stickers: func() (media.StickerAdmin, bool) {
 				s, ok := k.Service(media.StickerAdminService)
 				admin, isAdmin := s.(media.StickerAdmin)

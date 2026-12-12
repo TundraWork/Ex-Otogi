@@ -2387,6 +2387,117 @@
         ],
         "type": "object"
       },
+      "Telegram-login-codeRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "type": "object"
+      },
+      "Telegram-login-passwordRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "password": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "type": "object"
+      },
+      "Telegram-login-phoneRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "phone": {
+            "description": "In international format, such as +81 90 1234 5678.",
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "phone"
+        ],
+        "type": "object"
+      },
+      "TelegramLoginAccount": {
+        "additionalProperties": false,
+        "properties": {
+          "app_hash": {
+            "description": "A reference to the secret holding the application's api_hash, such as ${OTOGI_TELEGRAM_APP_HASH}.",
+            "minLength": 1,
+            "type": "string"
+          },
+          "app_id": {
+            "description": "The application's api_id.",
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "session": {
+            "description": "The session file; unset is telegram/\u003caccount\u003e/session.json in the data directory.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app_id",
+          "app_hash"
+        ],
+        "type": "object"
+      },
+      "TelegramLoginStep": {
+        "additionalProperties": false,
+        "properties": {
+          "as": {
+            "description": "With done: the account logged in, as First Last (@username, id N).",
+            "type": "string"
+          },
+          "hint": {
+            "description": "With password: the hint its owner set.",
+            "type": "string"
+          },
+          "length": {
+            "description": "With code: how many characters it has, when Telegram says.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "step": {
+            "description": "What the login waits for, or done.",
+            "enum": [
+              "phone",
+              "code",
+              "password",
+              "done"
+            ],
+            "type": "string"
+          },
+          "via": {
+            "description": "With code: where Telegram sent it; unset for a way Telegram added later.",
+            "enum": [
+              "app",
+              "sms",
+              "call",
+              "flash_call",
+              "missed_call",
+              "email",
+              "fragment",
+              "firebase"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "step"
+        ],
+        "type": "object"
+      },
       "Trace": {
         "additionalProperties": false,
         "properties": {
@@ -4661,6 +4772,256 @@
           }
         },
         "summary": "The sections of settings outside modules",
+        "tags": [
+          "System"
+        ]
+      }
+    },
+    "/api/system/accounts/telegram/{account}/login": {
+      "delete": {
+        "operationId": "telegram-login-cancel",
+        "parameters": [
+          {
+            "description": "The account's name, as the Accounts section has it.",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "The account's name, as the Accounts section has it.",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Drop a Telegram login under way",
+        "tags": [
+          "System"
+        ]
+      },
+      "post": {
+        "description": "Uses the settings in the body, saved or not, so a new account can be logged in before it is saved. Starting again drops what was done. Answers done when the session is logged in already. Refused with 409 for an account this process runs, by name or by session file.",
+        "operationId": "telegram-login-start",
+        "parameters": [
+          {
+            "description": "The account's name, as the Accounts section has it.",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "The account's name, as the Accounts section has it.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TelegramLoginAccount"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLoginStep"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Start logging a Telegram account in",
+        "tags": [
+          "System"
+        ]
+      }
+    },
+    "/api/system/accounts/telegram/{account}/login/code": {
+      "post": {
+        "description": "A wrong or expired code is a 422 at code; a wrong one may be sent again, and an expired one needs the login started again. Answers password for an account with two-step verification.",
+        "operationId": "telegram-login-code",
+        "parameters": [
+          {
+            "description": "The account's name, as the Accounts section has it.",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "The account's name, as the Accounts section has it.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Telegram-login-codeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLoginStep"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Sign a Telegram account in with the code Telegram sent",
+        "tags": [
+          "System"
+        ]
+      }
+    },
+    "/api/system/accounts/telegram/{account}/login/password": {
+      "post": {
+        "description": "A wrong password is a 422 at password, and may be sent again.",
+        "operationId": "telegram-login-password",
+        "parameters": [
+          {
+            "description": "The account's name, as the Accounts section has it.",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "The account's name, as the Accounts section has it.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Telegram-login-passwordRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLoginStep"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Finish a Telegram login with the two-step verification password",
+        "tags": [
+          "System"
+        ]
+      }
+    },
+    "/api/system/accounts/telegram/{account}/login/phone": {
+      "post": {
+        "description": "A number Telegram refuses is a 422 at phone, and may be sent again. Answers done when Telegram logged the session in without a code.",
+        "operationId": "telegram-login-phone",
+        "parameters": [
+          {
+            "description": "The account's name, as the Accounts section has it.",
+            "in": "path",
+            "name": "account",
+            "required": true,
+            "schema": {
+              "description": "The account's name, as the Accounts section has it.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Telegram-login-phoneRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TelegramLoginStep"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Send a Telegram login code to the account's phone number",
         "tags": [
           "System"
         ]
