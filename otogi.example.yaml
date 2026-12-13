@@ -24,8 +24,8 @@ management:
 #     secrets, which apply at once.
 #   - Settings, Accounts (/api/system/accounts): the Telegram accounts and the
 #     QQ bots, with app_hash and app_secret as secrets. Saved there, they
-#     apply at the next start; a new Telegram account is logged in with
-#     "otogi login <account>" before it.
+#     apply at the next start; a new Telegram account is logged in before
+#     it, with Log in in the panel, or "otogi login <account>" on the server.
 #   - Settings, Process (/api/system/process): workers, max_in_flight,
 #     handler_timeout, log_format, and shutdown_timeout, which apply at the
 #     next start.

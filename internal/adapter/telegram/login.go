@@ -93,15 +93,23 @@ func SignInWithPassword(ctx context.Context, cfg SessionConfig, password string)
 	return who, err
 }
 
-// connect runs step on a connection made with the session file.
+// connect runs step on a connection made with the session file. The step's
+// own error is returned as it is: gotd wraps it in "callback: ", which would
+// hide a *otogi.SettingError from the API's field-by-field refusal.
 func connect(ctx context.Context, cfg SessionConfig, step func(context.Context, steps) error) error {
 	c, err := cfg.client()
 	if err != nil {
 		return err
 	}
-	return c.Run(ctx, func(ctx context.Context) error {
-		return step(ctx, steps{api: c.API(), auth: c.Auth()})
+	var stepErr error
+	err = c.Run(ctx, func(ctx context.Context) error {
+		stepErr = step(ctx, steps{api: c.API(), auth: c.Auth()})
+		return stepErr
 	})
+	if stepErr != nil {
+		return stepErr
+	}
+	return err
 }
 
 // steps are the login's steps on one connection.
