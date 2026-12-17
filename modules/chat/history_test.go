@@ -235,6 +235,27 @@ func TestReadChatBeforeTheMessageToAnswer(t *testing.T) {
 	}
 }
 
+// Shown context messages, all of them after the message to answer, the agent
+// reads from before the first of them: the messages between come back, the
+// one it answers does not, and the note gives the first one's time.
+func TestReadChatBetweenTheMessageToAnswerAndTheRecent(t *testing.T) {
+	t.Parallel()
+	h := newHarness(t, historian(2))
+	es := h.chatted("Alice: tea one", "Bob: x")
+	asked := h.message("Carol", "otogi tea?")
+	later := h.chatted("Dave: tea mid", "Erin: y", "Frank: z")
+	h.llm["otogi"].responses = []llm.Response{readingChat(map[string]any{"words": []string{"tea"}}), answer("ok")}
+	h.mustHandle(asked)
+	want := lines(histLine(es[0], "tea one"), histLine(es[1], "x"), "…", histLine(later[0], "tea mid"))
+	if got := readChat(t, h); len(got) != 1 || got[0] != want {
+		t.Fatalf("read %q\nwant %q", got, want)
+	}
+	note := "(The chat before " + later[1].OccurredAt.In(time.Local).Format("15:04") + " is not in front of you."
+	if turn := lastUserText(h.llm["otogi"].requests[0]); !strings.Contains(turn, note) {
+		t.Errorf("turn %q", turn)
+	}
+}
+
 // read_chat reads neither deleted messages nor other chats'.
 func TestReadChatLeavesOut(t *testing.T) {
 	t.Parallel()

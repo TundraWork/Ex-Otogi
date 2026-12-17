@@ -34,10 +34,13 @@ type reader struct {
 	m  *Module
 	p  *profile
 	to otogi.Destination
-	// before is the oldest of the recent messages the reply was shown, or,
-	// when it was shown none, the first message it answers: read_chat
-	// reads the messages before it.
+	// before is the line read_chat reads the messages before: the oldest
+	// of the recent messages the reply was shown when they fill its
+	// context, else the sooner of that and the first message it answers.
 	before line
+	// skip is the turn's messages, which read_chat passes over: the agent
+	// has them in front of it.
+	skip map[string]bool
 }
 
 func (r *reader) tool() llm.Tool {
@@ -65,13 +68,7 @@ func (r *reader) tool() llm.Tool {
 
 // note ends the agent's turn when there may be messages before the recent
 // ones: the chat before the first of them is not in front of it, at that
-// line's time. Asked to sum up the results of a test that nine members had
-// posted, four of them before her last 100 messages, GLM 5.3 (high) on Eku's
-// settings read the chat on 1 of 15 replays with only a line before the
-// recent messages saying read_chat reads the earlier ones (as aboutHistory
-// says), on 7 of 20 with this note alone, its time a date and minute, and on
-// 17 of 30 with both, naming 7 of the nine at the median when it read and 1
-// when it did not; of 40 other replies, it read on 1 with both.
+// line's time.
 func (r *reader) note() string {
 	return "(The chat before " + r.before.At.In(time.Local).Format("15:04") + " is not in front of you. Read what you need from it with " + historyTool + ".)"
 }
@@ -157,6 +154,9 @@ func (r *reader) read(ctx context.Context, q historyQuery) (string, error) {
 	pending := 0 // how many of the next lines go around a match
 	more := false
 	keep := func(i int) bool {
+		if r.skip[rows[i].SourceID] {
+			return true
+		}
 		if !kept[i] && len(kept) == r.p.history {
 			more = true
 			return false
@@ -180,9 +180,11 @@ read:
 				}
 				continue
 			}
-			match, err := r.matches(ctx, q, l)
-			if err != nil {
-				return "", err
+			match := false
+			if !r.skip[l.SourceID] {
+				if match, err = r.matches(ctx, q, l); err != nil {
+					return "", err
+				}
 			}
 			switch {
 			case match:

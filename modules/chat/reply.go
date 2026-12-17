@@ -149,15 +149,17 @@ func (m *Module) respond(ctx context.Context, inv otogi.Invocation, a ask, until
 	}
 	var read *reader
 	if p.history > 0 {
-		// The recent messages may all have come after the first message to
-		// answer, which read_chat then reads before.
-		read = &reader{m: m, p: p, to: e.Destination(), before: transcriptLine(a.msgs[0])}
-		if len(shown) > 0 && sooner(shown[0], read.before) {
+		// Shown fewer than context, the agent sees all the chat keeps but
+		// its thread's, and read_chat reads before what it sees. Shown
+		// context, all of them may have come after the first message to
+		// answer, and the chat between them is in neither: read_chat reads
+		// before the first shown, passing over the turn's messages.
+		full := len(shown) == p.context
+		read = &reader{m: m, p: p, to: e.Destination(), before: transcriptLine(a.msgs[0]), skip: inBatch}
+		if len(shown) > 0 && (full || sooner(shown[0], read.before)) {
 			read.before = shown[0]
 		}
-		// Shown fewer than context, the agent sees all the chat keeps
-		// before them but its thread's.
-		if len(shown) == p.context {
+		if full {
 			sent.Content = llm.Join(sent.Content, otogi.TextMessage(read.note()))
 		}
 	}
