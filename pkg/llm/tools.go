@@ -115,7 +115,8 @@ type RunResult struct {
 	// the conversation.
 	Turns []Turn
 	// Reply is everything the model showed across all rounds, as one
-	// message.
+	// message. It leaves out what came with a blocked response, which may
+	// be a refusal of the provider's own; Final and Turns keep it.
 	Reply otogi.Message
 	// Last is what the model showed after say took what it had said: all of
 	// Reply when say is nil or never took anything.
@@ -200,8 +201,10 @@ func Run(ctx context.Context, p Provider, req Request, tools map[string]Tool, ev
 		}
 		out.Final, out.Usage = resp, out.Usage.Add(resp.Usage)
 		out.Turns = append(out.Turns, resp.Turn)
-		out.Reply = Join(out.Reply, resp.Turn.Content)
-		out.Last = Join(out.Last, resp.Turn.Content)
+		if resp.Finish != FinishBlocked {
+			out.Reply = Join(out.Reply, resp.Turn.Content)
+			out.Last = Join(out.Last, resp.Turn.Content)
+		}
 		out.Sources = append(out.Sources, resp.Sources...)
 		req.Turns = append(req.Turns, resp.Turn)
 		if len(resp.Turn.Calls) == 0 {

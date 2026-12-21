@@ -407,7 +407,7 @@ func (m *Module) respond(ctx context.Context, inv otogi.Invocation, a ask, until
 	var storeErr error
 	if runErr == nil {
 		turns := []storedTurn{{Turn: user, SourceID: string(e.SourceID)}}
-		for _, t := range append(out.Turns, after...) {
+		for _, t := range append(unblocked(out), after...) {
 			turns = append(turns, storedTurn{Turn: t})
 		}
 		ids, storeErr = m.store.thread(cleanup, p.Name, a.trigger, e.Destination(), a.parent, turns, messages, m.now())
@@ -1055,6 +1055,20 @@ func ending(out llm.RunResult, said bool, err error, p *profile, notes bool) oto
 		return reply
 	}
 	return withSources(reply, out.Sources, p.PlainText)
+}
+
+// unblocked is the run's turns as the thread keeps them: a blocked last
+// turn keeps none of its words, as the reply shows none (see
+// llm.RunResult.Reply), so the agent does not see them as its own when the
+// thread goes on.
+func unblocked(out llm.RunResult) []llm.Turn {
+	n := len(out.Turns)
+	if out.Final.Finish != llm.FinishBlocked || out.Turns[n-1].Role != llm.RoleModel {
+		return out.Turns
+	}
+	turns := slices.Clone(out.Turns)
+	turns[n-1] = llm.Turn{Role: llm.RoleModel}
+	return turns
 }
 
 // withSources ends a grounded reply with links to the pages it cites; in
