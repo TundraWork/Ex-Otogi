@@ -126,6 +126,30 @@ func TestRunSaysBeforeCalls(t *testing.T) {
 	}
 }
 
+// A blocked response's words, which may be the provider's own refusal, are
+// not in Reply or Last; Final and Turns keep them.
+func TestRunLeavesBlockedWordsOutOfTheReply(t *testing.T) {
+	t.Parallel()
+	refused := say("Sorry, I can't.")
+	refused.Finish, refused.Reason = FinishBlocked, "content_filter"
+	p := &script{responses: []Response{
+		say("Let me check.", Call{ID: "c1", Name: "add", Args: json.RawMessage(`{"a":1,"b":2}`)}),
+		say("Found it.", Call{ID: "c2", Name: "add", Args: json.RawMessage(`{"a":3,"b":4}`)}),
+		refused,
+	}}
+	out, err := Run(context.Background(), p, Request{}, map[string]Tool{"add": add}, otogi.Event{}, Limits{Rounds: 4, Reserve: 2},
+		nil, func(otogi.Message) error { return nil }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Reply.PlainText() != "Let me check.\n\nFound it." || out.Last.PlainText() != "Found it." {
+		t.Errorf("reply %q, last %q", out.Reply.PlainText(), out.Last.PlainText())
+	}
+	if out.Final.Turn.Content.PlainText() != "Sorry, I can't." || out.Turns[len(out.Turns)-1].Content.PlainText() != "Sorry, I can't." {
+		t.Errorf("final %q, turns %+v", out.Final.Turn.Content.PlainText(), out.Turns)
+	}
+}
+
 // A round whose calls all ran, all end the reply, and all succeeded ends Run
 // without asking the model again; any other round goes on as usual.
 func TestRunEndsAfterEndingTools(t *testing.T) {

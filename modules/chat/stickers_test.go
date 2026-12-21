@@ -205,6 +205,21 @@ func TestStickerFailures(t *testing.T) {
 		!strings.Contains(payload["sticker"].(*sentSticker).Error, "upload refused") || len(h.sends) != 0 {
 		t.Fatalf("record %v %+v", r.Outcome, payload)
 	}
+
+	// A blocked follow-up sends none of the words that came with the block,
+	// and the thread keeps none of them.
+	h.sendErr, h.streams, h.sends = nil, nil, nil
+	refused := llm.Response{Turn: answer("Sorry, I haven't learned how to answer this question yet.").Turn, Finish: llm.FinishBlocked, Reason: "content_filter"}
+	p.responses = append(p.responses[:4:4], picks("Here.", 3), refused) // by request: four so far
+	h.mustHandle(h.message("Alice", "otogi"))
+	if len(h.sends) != 0 {
+		t.Fatalf("sends %+v", h.sends)
+	}
+	id, _, _, found, _ := h.m.store.agentTurn(context.Background(), h.streams[0].ref)
+	if !found {
+		t.Fatal("the thread was not kept")
+	}
+	assertNotKept(t, h, id, "haven't learned")
 }
 
 // Without media.stickers, or with no stickers kept, the agent gets neither

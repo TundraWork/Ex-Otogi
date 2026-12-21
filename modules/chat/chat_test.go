@@ -459,6 +459,12 @@ func TestEndings(t *testing.T) {
 		"blocked":    {resp: llm.Response{Turn: llm.Turn{Role: llm.RoleModel}, Finish: llm.FinishBlocked, Reason: "SAFETY"}, want: "Otogi\nI can't answer that (SAFETY).", store: true},
 		"max tokens": {resp: llm.Response{Turn: answer("long story").Turn, Finish: llm.FinishMaxTokens}, want: "Otogi\nlong story…", store: true},
 		"sources":    {resp: llm.Response{Turn: answer("Kane won.").Turn, Finish: llm.FinishStop, Sources: []llm.Source{{Title: "uefa.com", URL: "https://u"}}}, want: "Otogi\nKane won.\n\nSources: uefa.com", store: true},
+		// A block the provider answers with a stand-in refusal of its own:
+		// neither the chat nor the thread gets its words.
+		"blocked with words": {
+			resp: llm.Response{Turn: answer("Sorry, I haven't learned how to answer this question yet.").Turn, Finish: llm.FinishBlocked, Reason: "content_filter"},
+			want: "Otogi\nI can't answer that (content_filter).", store: true,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t)
@@ -471,11 +477,29 @@ func TestEndings(t *testing.T) {
 			if got := h.streams[0].final.PlainText(); got != c.want {
 				t.Fatalf("reply %q, want %q", got, c.want)
 			}
-			_, _, _, found, _ := h.m.store.agentTurn(context.Background(), otogi.EventRef{Platform: "telegram", Account: "main", Conversation: "chat:1", SourceEvent: "agent-1"})
+			id, _, _, found, _ := h.m.store.agentTurn(context.Background(), otogi.EventRef{Platform: "telegram", Account: "main", Conversation: "chat:1", SourceEvent: "agent-1"})
 			if found != c.store {
 				t.Fatalf("thread stored %v, want %v", found, c.store)
 			}
+			if found {
+				assertNotKept(t, h, id, "haven't learned")
+			}
 		})
+	}
+}
+
+// assertNotKept fails when any turn of the thread up to id has text in its
+// content or its native message.
+func assertNotKept(t *testing.T, h *harness, id int64, text string) {
+	t.Helper()
+	turns, err := h.m.store.path(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range turns {
+		if strings.Contains(st.Turn.Content.PlainText(), text) || st.Turn.Native != nil && strings.Contains(string(st.Turn.Native.Data), text) {
+			t.Fatalf("the thread kept %q: %+v", text, st.Turn)
+		}
 	}
 }
 
@@ -497,11 +521,14 @@ func TestSourcesOff(t *testing.T) {
 }
 
 // An agent with failure_notes direct_chats says how a reply failed only in
-// direct chats. In a group, it sends what the model wrote and nothing else;
-// a batch it sends nothing for is not kept, and its record says why.
+// direct chats. In a group, it sends what the model wrote and nothing else,
+// and none of a blocked reply's words; a batch it sends nothing for is not
+// kept, and its record says why.
 func TestFailureNotesInGroups(t *testing.T) {
 	busy := fmt.Errorf("gemini: HTTP 503: %w", otogi.ErrUnavailable)
 	lookUp := llm.Response{Turn: llm.Turn{Role: llm.RoleModel, Content: otogi.TextMessage("Let me look."), Calls: []llm.Call{{ID: "c1", Name: "look", Args: json.RawMessage(`{}`)}}}, Finish: llm.FinishToolCalls}
+	// A block the provider answers with a stand-in refusal of its own.
+	refused := llm.Response{Turn: answer("Sorry, I haven't learned how to answer this question yet.").Turn, Finish: llm.FinishBlocked, Reason: "content_filter"}
 	for name, c := range map[string]struct {
 		resps   []llm.Response
 		errs    []error
@@ -512,6 +539,8 @@ func TestFailureNotesInGroups(t *testing.T) {
 		"error":        {errs: []error{busy}, shown: []string{""}},
 		"cut short":    {resps: []llm.Response{lookUp}, errs: []error{nil, busy}, shown: []string{"Otogi\nLet me look."}},
 		"blocked":      {resps: []llm.Response{{Turn: llm.Turn{Role: llm.RoleModel}, Finish: llm.FinishBlocked, Reason: "SAFETY"}}, shown: []string{""}, skipped: "no_answer"},
+		"refused":      {resps: []llm.Response{refused}, shown: []string{""}, skipped: "no_answer"},
+		"late refusal": {resps: []llm.Response{lookUp, refused}, shown: []string{"Otogi\nLet me look.", ""}},
 		"nothing":      {resps: []llm.Response{{Turn: llm.Turn{Role: llm.RoleModel}, Finish: llm.FinishStop}}, shown: []string{""}, skipped: "no_answer"},
 		"direct error": {errs: []error{busy}, direct: true, shown: []string{"Otogi\nSorry, I couldn't reply: the model is busy or unreachable, try again in a minute."}},
 	} {
@@ -539,10 +568,50 @@ func TestFailureNotesInGroups(t *testing.T) {
 			if c.skipped != "" && (r.Outcome != "skipped" || payload["skipped"] != c.skipped) {
 				t.Fatalf("record %s %+v, want skipped %s", r.Outcome, payload, c.skipped)
 			}
-			if c.skipped != "" {
-				if _, _, _, found, _ := h.m.store.agentTurn(context.Background(), h.streams[0].ref); found {
-					t.Fatal("a batch nothing was sent for was kept")
-				}
+			id, _, _, found, _ := h.m.store.agentTurn(context.Background(), h.streams[0].ref)
+			if c.skipped != "" && found {
+				t.Fatal("a batch nothing was sent for was kept")
+			}
+			if found {
+				assertNotKept(t, h, id, "haven't learned")
+			}
+		})
+	}
+}
+
+// Words the model said in rounds after the first, before a later round was
+// blocked, still go out, and the thread keeps them; the refusal it was
+// blocked with is neither sent nor kept.
+func TestBlockedAfterSeveralRounds(t *testing.T) {
+	lookUp := llm.Response{Turn: llm.Turn{Role: llm.RoleModel, Content: otogi.TextMessage("Let me look."), Calls: []llm.Call{{ID: "c1", Name: "look", Args: json.RawMessage(`{}`)}}}, Finish: llm.FinishToolCalls}
+	again := llm.Response{Turn: llm.Turn{Role: llm.RoleModel, Content: otogi.TextMessage("Found one page, checking another."), Calls: []llm.Call{{ID: "c2", Name: "look", Args: json.RawMessage(`{}`)}}}, Finish: llm.FinishToolCalls}
+	refused := llm.Response{Turn: answer("Sorry, I haven't learned how to answer this question yet.").Turn, Finish: llm.FinishBlocked, Reason: "content_filter"}
+	for notes, want := range map[string]string{
+		"everywhere":   "Otogi\nFound one page, checking another.\n\n(The rest was blocked: content_filter)",
+		"direct_chats": "Otogi\nFound one page, checking another.",
+	} {
+		t.Run(notes, func(t *testing.T) {
+			h := newHarness(t, ProfileConfig{Name: "otogi", Label: "Otogi", Keywords: []string{"otogi"}, Provider: "otogi", Model: "m", FailureNotes: notes})
+			h.llm["otogi"].responses = []llm.Response{lookUp, again, refused}
+			h.mustHandle(h.message("Alice", "otogi?"))
+			var shown []string
+			for _, s := range h.streams {
+				shown = append(shown, s.final.PlainText())
+			}
+			if !slices.Equal(shown, []string{"Otogi\nLet me look.", want}) {
+				t.Fatalf("shown %q", shown)
+			}
+			id, _, _, found, _ := h.m.store.agentTurn(context.Background(), h.streams[0].ref)
+			if !found {
+				t.Fatal("the thread was not kept")
+			}
+			assertNotKept(t, h, id, "haven't learned")
+			turns, err := h.m.store.path(context.Background(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !slices.ContainsFunc(turns, func(st storedTurn) bool { return st.Turn.Content.PlainText() == "Found one page, checking another." }) {
+				t.Fatalf("the thread lost what was said: %+v", turns)
 			}
 		})
 	}
